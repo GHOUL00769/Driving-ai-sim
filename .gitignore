@@ -1,0 +1,11 @@
+# Godot cache and build output
+.godot/
+build/
+.import/
+export.cfg
+
+# Signing material must never be committed
+*.keystore
+*.jks
+*.apk
+*.aab

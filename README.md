@@ -1,0 +1,105 @@
+# Driving Sim
+
+A free-roam 3D driving simulator for Android (cars and motorcycles), built with
+**Godot 4.3** and compiled to an APK by **GitHub Actions**. No PC or Android Studio
+is needed to build.
+
+## Get the APK
+
+1. Open the **Actions** tab of this repository.
+2. Open the latest **Build Android APK** run (it runs on every push to `main`).
+3. Download the **DrivingSim-debug** artifact and unzip it to get `DrivingSim-debug.apk`.
+4. Copy the APK to your phone and install it. Android will ask you to allow installs
+   from your file manager or browser; allow it for that app.
+
+A green check means the APK was built and exported successfully. A red X means the build
+failed; open the run log to see the error.
+
+## Features
+
+- Cars (rear-wheel drive, front steering, handbrake, speed limiter) and motorcycles
+  (speed-dependent steering, body lean).
+- Free-roam world: a ring road with centre and edge lines, roadside trees, buildings with
+  collision, and rolling hills in the distance.
+- Weather: sunny, rain, snow and fog. Rain and snow are GPU particles, fog density changes,
+  the ground tint changes, and road grip changes when it rains.
+- Day/night cycle: the sun moves across the sky, the sky and ambient light change, and
+  headlights switch on at night.
+- Procedural engine tone and weather ambience, so no audio assets are needed.
+- First-person and third-person cameras.
+- Low-end settings: Compatibility renderer (OpenGL ES 3), no MSAA, 1024 shadow map,
+  64-bit ARM only, and fog hides distant terrain.
+
+## Controls
+
+| Action | Phone (touch) | Keyboard (desktop testing) |
+|---|---|---|
+| Throttle | GAS button | W / Up |
+| Brake / reverse | BRAKE button | S / Down |
+| Steer | LEFT / RIGHT buttons | A / D or Left / Right |
+| Handbrake | HAND button | Space |
+| Camera | CAMERA button | C |
+| Weather | WEATHER button | R |
+| Skip 3 hours | +3 HRS button | T |
+| Switch vehicle | VEHICLE button | V |
+
+## Project layout
+
+```
+project.godot            Godot project settings (renderer, orientation)
+export_presets.cfg       Android export preset named "Android"
+scenes/Main.tscn         Root scene; scripts/main.gd builds everything else
+scripts/
+  main.gd                Bootstraps the world, input map, vehicle switching
+  world_builder.gd       Terrain, ring road, trees, buildings
+  car.gd                 VehicleBody3D car
+  motorcycle.gd          CharacterBody3D motorcycle
+  camera_rig.gd          First/third-person camera
+  weather_system.gd      Rain, snow, fog, ground and road changes
+  day_night_cycle.gd     Sun, sky, ambient light, night detection
+  engine_sound.gd        Procedural engine audio
+  ambience_sound.gd      Procedural weather audio
+  hud.gd                 Status text and multi-touch controls
+.github/workflows/android-build.yml   CI build that produces the APK
+```
+
+## Build details
+
+The workflow:
+
+1. Installs Java 17 and the Android build-tools (34.0.0) and platform (34).
+2. Downloads the Godot 4.3-stable Linux binary and its export templates.
+3. Generates a debug keystore (sufficient for sideloading).
+4. Runs `godot --headless --import` and then `godot --headless --export-debug "Android"`.
+5. Uploads the APK as a workflow artifact and fails the run if the APK is missing or empty.
+
+The package id is `com.example.drivingsim`. Change `package/unique_name` in
+`export_presets.cfg` before publishing anything.
+
+## Limitations (please read)
+
+- **Driving feel is not yet tuned.** The car suspension, grip and engine values are
+  reasonable starting points, but they have not been tested on a device. Expect to tune
+  them on real hardware.
+- **Realism is limited by low-end targets.** The Compatibility renderer does not offer
+  screen-space reflections, real-time global illumination or high-quality shadows. The look
+  is stylised-realistic rather than photoreal.
+- **The map is one ring road.** Intersections, traffic, pedestrians and AI drivers are not
+  implemented yet.
+- **Trees have no collision**, so you can drive through them.
+- **Only arm64 devices are supported** (almost all Android phones since about 2019).
+- **Debug build only.** A Play Store release needs a release keystore (see below).
+
+## Next steps
+
+- Verify the first CI build and fix any export errors it reports.
+- Tune car handling and engine sound on a real phone.
+- Add a real road network (intersections, more roads) and traffic.
+- Add a release build with your own keystore for Play Store distribution.
+
+## Release signing (optional, later)
+
+Only needed for Play Store builds. Do not commit keystores. Create a keystore on your
+own machine and store it and its passwords as GitHub Actions secrets. Then add a release
+step that sets `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `..._USER` and `..._PASSWORD` and
+runs `--export-release "Android"`. Ask for this step when you need it.
