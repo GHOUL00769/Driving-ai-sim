@@ -107,6 +107,7 @@ jobs:
       - name: Diagnostic export variants (temporary)
         continue-on-error: true
         run: |
+          set +e
           GODOT="$HOME/godot/godot"
           TPL="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           KEYSTORE="$HOME/.android/debug.keystore"
