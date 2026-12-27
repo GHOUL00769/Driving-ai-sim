@@ -165,6 +165,21 @@ jobs:
           echo "export exit=${PIPESTATUS[0]}"
           rm -rf tools
 
+      - name: Experiment - Gradle build path (temporary)
+        continue-on-error: true
+        run: |
+          set +e
+          GODOT="$HOME/godot/godot"
+          "$GODOT" --headless --path . --install-android-build-template > /tmp/install-tpl.log 2>&1
+          echo "install-template exit=$?"
+          tail -5 /tmp/install-tpl.log
+          ls -la android/build 2>/dev/null | head -20 || true
+          sed -i 's|^gradle_build/use_gradle_build=false|gradle_build/use_gradle_build=true|' export_presets.cfg
+          "$GODOT" --headless --path . --export-debug "Android" /tmp/gradle-test.apk > /tmp/gradle-export.log 2>&1
+          echo "gradle export exit=$?"
+          grep -v -E "^(Godot Engine|TextServer|JoypadLinux|Using|CORE|EDITOR|EditorSettings|EditorTheme|Loaded|XR|Orphan|StringName|cannot connect|$)" /tmp/gradle-export.log | tail -40 | cut -c1-240
+          ls -la /tmp/gradle-test.apk 2>/dev/null || echo "no gradle apk"
+
       - name: Diagnostic export variants (temporary, disabled)
         if: ${{ false }}
         continue-on-error: true
