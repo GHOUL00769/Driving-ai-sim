@@ -120,6 +120,14 @@ jobs:
           done
           echo "--- keystore validation (export_plugin.cpp)"
           sed -n '2310,2365p' "$SRC" | cut -c1-220
+          echo "--- base can_export (editor/export/editor_export_platform.cpp)"
+          curl -fsSL -o /tmp/base_export.cpp "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/editor/export/editor_export_platform.cpp"
+          grep -n "can_export" /tmp/base_export.cpp | head -20
+          awk '/bool EditorExportPlatform::can_export\(/{p=1} p{print NR": "$0} p && /^}/{exit}' /tmp/base_export.cpp | cut -c1-220 | head -60
+          echo "--- android header can_export"
+          curl -fsSL -o /tmp/android_export.h "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/platform/android/export/export_plugin.h" && grep -n -A3 "can_export" /tmp/android_export.h | cut -c1-220 | head -30
+          echo "--- configuration errors printer"
+          grep -rn "due to configuration errors" /tmp/base_export.cpp | head -5
           echo "--- can_export definition"
           awk '/EditorExportPlatformAndroid::can_export\(/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | cut -c1-220 | head -80
           echo "--- project configuration tail"
