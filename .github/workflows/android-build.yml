@@ -139,6 +139,25 @@ jobs:
           echo "--- VERSION_FULL_CONFIG definition"
           curl -fsSL -o /tmp/version.h "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/core/version.h" && grep -n -E "VERSION_FULL_CONFIG|VERSION_STATUS|VERSION_FULL_BUILD" /tmp/version.h | head -20 || true
 
+      - name: Diagnostic - translation and locale (temporary)
+        continue-on-error: true
+        run: |
+          set +e
+          echo "LANG=${LANG:-unset} LC_ALL=${LC_ALL:-unset}"
+          mkdir -p tools
+          cat > tools/diag.gd <<'GD'
+          extends SceneTree
+          func _init():
+          	print("DIAG locale=", OS.get_locale(), " translated=[", TranslationServer.translate("Hello world"), "]")
+          	quit()
+          GD
+          "$HOME/godot/godot" --headless --path . --script res://tools/diag.gd 2>&1 | grep -E "DIAG|ERROR" | head -5
+          echo "--- export with explicit UTF-8 locale"
+          LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 "$HOME/godot/godot" --headless --path . \
+            --export-debug "Android" /tmp/locale-test.apk 2>&1 | grep -E "ERROR|Cannot|configuration|exit" -A2 | head -20
+          echo "export exit=${PIPESTATUS[0]}"
+          rm -rf tools
+
       - name: Diagnostic export variants (temporary, disabled)
         if: ${{ false }}
         continue-on-error: true
