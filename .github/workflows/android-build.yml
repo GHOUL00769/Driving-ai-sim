@@ -67,13 +67,42 @@ jobs:
 
       - name: Point Godot at the SDK, JDK and keystore
         run: |
+          set -euo pipefail
+          SDK_PATH="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          KEYSTORE="${HOME}/.android/debug.keystore"
+
+          # Environment variables (read by Godot 4.x when set).
           {
-            echo "GODOT_ANDROID_SDK_PATH=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            echo "GODOT_ANDROID_SDK_PATH=${SDK_PATH}"
             echo "GODOT_JAVA_SDK_PATH=${JAVA_HOME}"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=${HOME}/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=${KEYSTORE}"
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
           } >> "$GITHUB_ENV"
+
+          # Also write the same values into Godot's editor settings file, so the
+          # export does not depend on which env vars this Godot build honours.
+          SETTINGS_DIR="$HOME/.config/godot"
+          mkdir -p "$SETTINGS_DIR"
+          cat > "$SETTINGS_DIR/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${SDK_PATH}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${KEYSTORE}"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          cat "$SETTINGS_DIR/editor_settings-4.3.tres"
+
+      - name: Diagnostics (templates and build-tools)
+        run: |
+          echo "--- export templates"
+          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" | head -40
+          echo "--- build-tools"
+          ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/" || true
+          ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS_VERSION}/" | grep -E "apksigner|zipalign" || true
 
       - name: Import project and export debug APK
         run: |
