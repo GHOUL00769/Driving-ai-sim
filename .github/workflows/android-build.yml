@@ -130,6 +130,9 @@ jobs:
           awk '/EditorExportPlatformAndroid::get_export_option_warning\(/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | cut -c1-200 | head -90
           echo "--- required options (android)"
           grep -n "required" "$SRC" | cut -c1-200 | head -20
+          echo "--- editor_node.cpp around 1012"
+          curl -fsSL -o /tmp/editor_node.cpp "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/editor/editor_node.cpp"
+          sed -n '985,1030p' /tmp/editor_node.cpp | cut -c1-220
           echo "--- configuration errors printer"
           grep -rn "due to configuration errors" /tmp/base_export.cpp | head -5
           echo "--- can_export definition"
