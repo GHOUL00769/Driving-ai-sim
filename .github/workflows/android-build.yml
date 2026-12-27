@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     env:
       GODOT_VERSION: "4.3"
       GODOT_RELEASE: "4.3-stable"
@@ -96,143 +96,15 @@ jobs:
           EOF
           cat "$SETTINGS_DIR/editor_settings-4.3.tres"
 
-      - name: Diagnostics (templates and build-tools)
+      - name: Check that the game loads without script errors
+        timeout-minutes: 5
         run: |
-          echo "--- export templates"
-          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" | head -40
-          echo "--- build-tools"
-          ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/" || true
-          ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS_VERSION}/" | grep -E "apksigner|zipalign" || true
-
-      - name: Diagnostic - print Godot's Android export validation (temporary)
-        continue-on-error: true
-        run: |
-          SRC=/tmp/android_export.cpp
-          curl -fsSL -o "$SRC" \
-            "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/platform/android/export/export_plugin.cpp"
-          echo "--- lines mentioning r_error / err"
-          grep -n -E "r_error|err \+=|err =|TTR\(\"" "$SRC" | head -120
-          echo "--- exists_export_template / templates dir (editor/export)"
-          for f in editor/export/editor_export_platform.cpp editor/editor_paths.cpp; do
-            curl -fsSL -o /tmp/src_part.cpp "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/${f}" || continue
-            echo "##### $f"
-            awk '/exists_export_template|get_export_templates_dir|VERSION_FULL_CONFIG|export_templates/{p=1} p{print NR": "$0; n++} n>60{exit}' /tmp/src_part.cpp | head -120
-          done
-          echo "--- keystore validation (export_plugin.cpp)"
-          sed -n '2310,2365p' "$SRC" | cut -c1-220
-          echo "--- base can_export (editor/export/editor_export_platform.cpp)"
-          curl -fsSL -o /tmp/base_export.cpp "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/editor/export/editor_export_platform.cpp"
-          grep -n "can_export" /tmp/base_export.cpp | head -20
-          awk '/bool EditorExportPlatform::can_export\(/{p=1} p{print NR": "$0} p && /^}/{exit}' /tmp/base_export.cpp | cut -c1-220 | head -60
-          echo "--- android header can_export"
-          curl -fsSL -o /tmp/android_export.h "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/platform/android/export/export_plugin.h" && grep -n -A3 "can_export" /tmp/android_export.h | cut -c1-220 | head -30
-          echo "--- get_export_option_warning (android)"
-          awk '/EditorExportPlatformAndroid::get_export_option_warning\(/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | cut -c1-200 | head -90
-          echo "--- required options (android)"
-          grep -n "required" "$SRC" | cut -c1-200 | head -20
-          echo "--- editor_node.cpp around 1012"
-          curl -fsSL -o /tmp/editor_node.cpp "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/editor/editor_node.cpp"
-          sed -n '985,1030p' /tmp/editor_node.cpp | cut -c1-220
-          echo "--- configuration errors printer"
-          grep -rn "due to configuration errors" /tmp/base_export.cpp | head -5
-          echo "--- can_export definition"
-          awk '/EditorExportPlatformAndroid::can_export\(/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | cut -c1-220 | head -80
-          echo "--- project configuration tail"
-          sed -n '2558,2575p;2626,2640p' "$SRC" | cut -c1-220
-          echo "--- export_project_helper / 3020-3045"
-          sed -n '3020,3050p' "$SRC" | cut -c1-220
-          echo "--- call sites"
-          grep -n -E "has_valid_username_and_password|has_valid_project_configuration|has_valid_export_configuration\(|can_export\(" "$SRC" | cut -c1-220
-          echo "--- VERSION_FULL_CONFIG definition"
-          curl -fsSL -o /tmp/version.h "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/core/version.h" && grep -n -E "VERSION_FULL_CONFIG|VERSION_STATUS|VERSION_FULL_BUILD" /tmp/version.h | head -20 || true
-
-      - name: Diagnostic - translation and locale (temporary)
-        continue-on-error: true
-        run: |
-          set +e
-          echo "LANG=${LANG:-unset} LC_ALL=${LC_ALL:-unset}"
-          mkdir -p tools
-          cat > tools/diag.gd <<'GD'
-          extends SceneTree
-          func _init():
-          	print("DIAG locale=", OS.get_locale(), " translated=[", TranslationServer.translate("Hello world"), "]")
-          	quit()
-          GD
-          "$HOME/godot/godot" --headless --path . --script res://tools/diag.gd 2>&1 | grep -E "DIAG|ERROR" | head -5
-          echo "--- export with explicit UTF-8 locale"
-          LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 "$HOME/godot/godot" --headless --path . \
-            --export-debug "Android" /tmp/locale-test.apk 2>&1 | grep -E "ERROR|Cannot|configuration|exit" -A2 | head -20
-          echo "export exit=${PIPESTATUS[0]}"
-          rm -rf tools
-
-      - name: Experiment - Gradle build path (temporary)
-        continue-on-error: true
-        run: |
-          set +e
-          GODOT="$HOME/godot/godot"
-          "$GODOT" --headless --path . --install-android-build-template > /tmp/install-tpl.log 2>&1
-          echo "install-template exit=$?"
-          tail -5 /tmp/install-tpl.log
-          ls -la android/build 2>/dev/null | head -20 || true
-          sed -i 's|^gradle_build/use_gradle_build=false|gradle_build/use_gradle_build=true|' export_presets.cfg
-          "$GODOT" --headless --path . --export-debug "Android" /tmp/gradle-test.apk > /tmp/gradle-export.log 2>&1
-          echo "gradle export exit=$?"
-          grep -v -E "^(Godot Engine|TextServer|JoypadLinux|Using|CORE|EDITOR|EditorSettings|EditorTheme|Loaded|XR|Orphan|StringName|cannot connect|$)" /tmp/gradle-export.log | tail -40 | cut -c1-240
-          ls -la /tmp/gradle-test.apk 2>/dev/null || echo "no gradle apk"
-
-      - name: Diagnostic export variants (temporary, disabled)
-        if: ${{ false }}
-        continue-on-error: true
-        run: |
-          set +e
-          GODOT="$HOME/godot/godot"
-          TPL="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          KEYSTORE="$HOME/.android/debug.keystore"
-          "$GODOT" --headless --path . --import > /dev/null 2>&1 || true
-          cp export_presets.cfg /tmp/presets.orig
-
-          run_variant() {
-            echo "===== variant: $1"
-            "$GODOT" --headless --path . --export-debug "Android" "/tmp/variant-$1.apk" > /tmp/variant-$1.log 2>&1
-            code=$?
-            grep -v -E "^(Godot Engine|TextServer|JoypadLinux|Using|CORE|EDITOR|EditorSettings|EditorTheme|Loaded|XR|Orphan|StringName|cannot connect|$)" /tmp/variant-$1.log | tail -20
-            echo "exit=$code  size=$(stat -c %s /tmp/variant-$1.apk 2>/dev/null || echo none)"
-            cp /tmp/presets.orig export_presets.cfg
-          }
-
-          cp /tmp/presets.orig export_presets.cfg
-          sed -i "s|^custom_template/debug=.*|custom_template/debug=\"${TPL}/android_debug.apk\"|" export_presets.cfg
-          run_variant template-path
-
-          cp /tmp/presets.orig export_presets.cfg
-          sed -i 's|^package/signed=true|package/signed=false|' export_presets.cfg
-          run_variant unsigned
-
-          cp /tmp/presets.orig export_presets.cfg
-          sed -i "s|^keystore/debug=.*|keystore/debug=\"${KEYSTORE}\"|; s|^keystore/debug_user=.*|keystore/debug_user=\"androiddebugkey\"|; s|^keystore/debug_password=.*|keystore/debug_password=\"android\"|" export_presets.cfg
-          run_variant preset-keystore
-
-          cat > export_presets.cfg <<'PRESET'
-          [preset.0]
-
-          name="Android"
-          platform="Android"
-          runnable=true
-          export_path="build/min.apk"
-
-          [preset.0.options]
-
-          gradle_build/use_gradle_build=false
-          architectures/arm64-v8a=true
-          package/unique_name="com.example.drivingsim"
-          package/name="Driving Sim"
-          version/code=1
-          version/name="0.1.0"
-          package/signed=true
-          PRESET
-          run_variant minimal-preset
-
-          cp /tmp/presets.orig export_presets.cfg
+          set -uo pipefail
+          "$HOME/godot/godot" --headless --path . --import 2>&1 | tee /tmp/smoke.log
+          timeout 120 "$HOME/godot/godot" --headless --path . --quit-after 300 2>&1 | tee -a /tmp/smoke.log
+          code=${PIPESTATUS[0]}
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" /tmp/smoke.log; then exit 1; fi
+          exit $code
 
       - name: Import project and export debug APK
         run: |
