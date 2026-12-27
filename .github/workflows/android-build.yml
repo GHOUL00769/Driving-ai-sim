@@ -112,8 +112,14 @@ jobs:
             "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/platform/android/export/export_plugin.cpp"
           echo "--- lines mentioning r_error / err"
           grep -n -E "r_error|err \+=|err =|TTR\(\"" "$SRC" | head -120
-          echo "--- has_valid_export_configuration"
-          awk '/bool EditorExportPlatformAndroid::has_valid_export_configuration/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | head -200
+          echo "--- exists_export_template / templates dir (editor/export)"
+          for f in editor/export/editor_export_platform.cpp editor/editor_paths.cpp; do
+            curl -fsSL -o /tmp/src_part.cpp "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/${f}" || continue
+            echo "##### $f"
+            awk '/exists_export_template|get_export_templates_dir|VERSION_FULL_CONFIG|export_templates/{p=1} p{print NR": "$0; n++} n>60{exit}' /tmp/src_part.cpp | head -120
+          done
+          echo "--- VERSION_FULL_CONFIG definition"
+          curl -fsSL -o /tmp/version.h "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/core/version.h" && grep -n -E "VERSION_FULL_CONFIG|VERSION_STATUS|VERSION_FULL_BUILD" /tmp/version.h | head -20 || true
 
       - name: Diagnostic export variants (temporary, disabled)
         if: ${{ false }}
