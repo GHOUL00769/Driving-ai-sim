@@ -109,7 +109,7 @@ jobs:
         run: |
           SRC=/tmp/android_export.cpp
           curl -fsSL -o "$SRC" \
-            "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/editor/export/editor_export_platform_android.cpp"
+            "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/platform/android/export/export_plugin.cpp"
           echo "--- lines mentioning r_error / err"
           grep -n -E "r_error|err \+=|err =|TTR\(\"" "$SRC" | head -120
           echo "--- has_valid_export_configuration"
