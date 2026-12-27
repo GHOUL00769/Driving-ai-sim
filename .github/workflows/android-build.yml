@@ -120,6 +120,12 @@ jobs:
           done
           echo "--- keystore validation (export_plugin.cpp)"
           sed -n '2310,2365p' "$SRC" | cut -c1-220
+          echo "--- can_export definition"
+          awk '/EditorExportPlatformAndroid::can_export\(/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | cut -c1-220 | head -80
+          echo "--- project configuration tail"
+          sed -n '2558,2575p;2626,2640p' "$SRC" | cut -c1-220
+          echo "--- export_project_helper / 3020-3045"
+          sed -n '3020,3050p' "$SRC" | cut -c1-220
           echo "--- call sites"
           grep -n -E "has_valid_username_and_password|has_valid_project_configuration|has_valid_export_configuration\(|can_export\(" "$SRC" | cut -c1-220
           echo "--- VERSION_FULL_CONFIG definition"
