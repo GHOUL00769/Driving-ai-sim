@@ -126,6 +126,10 @@ jobs:
           awk '/bool EditorExportPlatform::can_export\(/{p=1} p{print NR": "$0} p && /^}/{exit}' /tmp/base_export.cpp | cut -c1-220 | head -60
           echo "--- android header can_export"
           curl -fsSL -o /tmp/android_export.h "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/platform/android/export/export_plugin.h" && grep -n -A3 "can_export" /tmp/android_export.h | cut -c1-220 | head -30
+          echo "--- get_export_option_warning (android)"
+          awk '/EditorExportPlatformAndroid::get_export_option_warning\(/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | cut -c1-200 | head -90
+          echo "--- required options (android)"
+          grep -n "required" "$SRC" | cut -c1-200 | head -20
           echo "--- configuration errors printer"
           grep -rn "due to configuration errors" /tmp/base_export.cpp | head -5
           echo "--- can_export definition"
