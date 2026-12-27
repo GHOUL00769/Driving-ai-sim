@@ -104,7 +104,19 @@ jobs:
           ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/" || true
           ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS_VERSION}/" | grep -E "apksigner|zipalign" || true
 
-      - name: Diagnostic export variants (temporary)
+      - name: Diagnostic - print Godot's Android export validation (temporary)
+        continue-on-error: true
+        run: |
+          SRC=/tmp/android_export.cpp
+          curl -fsSL -o "$SRC" \
+            "https://raw.githubusercontent.com/godotengine/godot/${GODOT_RELEASE}/editor/export/editor_export_platform_android.cpp"
+          echo "--- lines mentioning r_error / err"
+          grep -n -E "r_error|err \+=|err =|TTR\(\"" "$SRC" | head -120
+          echo "--- has_valid_export_configuration"
+          awk '/bool EditorExportPlatformAndroid::has_valid_export_configuration/{p=1} p{print NR": "$0} p && /^}/{exit}' "$SRC" | head -200
+
+      - name: Diagnostic export variants (temporary, disabled)
+        if: ${{ false }}
         continue-on-error: true
         run: |
           set +e
