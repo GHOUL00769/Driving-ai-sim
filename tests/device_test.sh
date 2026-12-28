@@ -1,0 +1,37 @@
+#!/bin/bash
+# Installs the 32-bit ARM code on an Android 11 emulator, then really runs the
+# game: start, drive, leave and come back, read memory and the log.
+PKG=com.example.drivingsim
+fail=0
+check() { if eval "$2"; then echo "PASS [device] $1"; else echo "FAIL [device] $1"; fail=1; fi; }
+shot() {
+  adb exec-out screencap -p > "$1.png"
+  convert "$1.png" -resize 480x -quality 70 "$1.jpg" && echo "SHOT $1 $(base64 -w0 "$1.jpg")"
+}
+
+adb shell settings put secure immersive_mode_confirmations confirmed
+check "APK installs" "adb install --abi armeabi-v7a DrivingSim-debug.apk"
+adb shell dumpsys package $PKG | grep -E "primaryCpuAbi|versionName|targetSdk" | sed 's/^ */INFO /'
+check "runs the 32-bit ARM code" "adb shell dumpsys package $PKG | grep -q 'primaryCpuAbi=armeabi-v7a'"
+adb logcat -c
+adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
+sleep 45
+check "still running 45 s after start" "adb shell pidof $PKG > /dev/null"
+shot device_start
+read -r W H < <(identify -format "%w %h" device_start.png)
+# Hold the GAS button (bottom right).
+adb shell input swipe $((W * 917 / 1000)) $((H * 860 / 1000)) $((W * 917 / 1000)) $((H * 860 / 1000)) 15000
+shot device_driving
+check "still running after driving" "adb shell pidof $PKG > /dev/null"
+adb shell dumpsys meminfo $PKG | grep -E "TOTAL( PSS)?:? " | head -1 | sed 's/^ */INFO memory (emulator, KB): /'
+adb shell input keyevent KEYCODE_HOME
+sleep 5
+adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
+sleep 10
+check "survives leaving and returning" "adb shell pidof $PKG > /dev/null"
+shot device_resumed
+adb logcat -d > logcat.txt
+grep -E "SCRIPT ERROR|SHADER ERROR|FATAL EXCEPTION|Fatal signal|E godot" logcat.txt | head -20 | sed 's/^/INFO log: /'
+check "no crash or script error in the log" "! grep -qE 'SCRIPT ERROR|SHADER ERROR|FATAL EXCEPTION|Fatal signal.*(drivingsim|GLThread|VkThread)' logcat.txt"
+echo "RESULT failures=$fail"
+exit $fail

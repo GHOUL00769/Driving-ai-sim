@@ -193,11 +193,12 @@ jobs:
           retention-days: 14
 
   install-test:
-    name: Install on Android 11 emulator (32-bit ARM code)
+    name: Run on Android 11 emulator (32-bit ARM code)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: DrivingSim-debug
@@ -212,10 +213,4 @@ jobs:
           api-level: 30
           target: google_apis
           arch: x86_64
-          script: |
-            adb install --abi armeabi-v7a DrivingSim-debug.apk
-            adb shell dumpsys package com.example.drivingsim | grep -E "primaryCpuAbi|versionCode|targetSdk"
-            adb shell monkey -p com.example.drivingsim -c android.intent.category.LAUNCHER 1
-            sleep 40
-            adb logcat -d | grep -E "Godot|godot|FATAL|AndroidRuntime|SCRIPT ERROR" | tail -60 || true
-            adb shell pidof com.example.drivingsim || echo "::warning::app not running after 40s on the emulator"
+          script: bash tests/device_test.sh
