@@ -9,7 +9,7 @@ const ROAD_LIFT := 0.08
 const COLLIDE_TREE_DIST := 22.0
 
 
-const DETAIL := ["bush", "rock", "hay", "fence"]
+const DETAIL := ["bush", "rock", "hay", "fence", "post"]
 
 
 static func generate(data: WorldData, c: Vector2i, shapes: Dictionary) -> Dictionary:
@@ -100,6 +100,7 @@ static func _roads(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 	var colors := PackedColorArray()
 	var asphalt := Color(0.14, 0.14, 0.155)
 	var paint := Color(0.93, 0.92, 0.82)
+	var gravel := Color(0.43, 0.39, 0.33)
 	var lo := Vector2(c) * SIZE
 	for r in data.points.size():
 		var pts: PackedVector3Array = data.points[r]
@@ -111,6 +112,12 @@ static func _roads(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 			var sa := _side(pts, i)
 			var sb := _side(pts, i + 1)
 			var lift := Vector3(0, ROAD_LIFT, 0)
+			var town: bool = half > 4.7 or data.region(mid.x, mid.z) == "City"
+			if not town:
+				for off in PackedFloat32Array([half + 0.6, -(half + 0.6)]):
+					_quad(road, pts[i] + lift * 0.5, pts[i + 1] + lift * 0.5, sa, sb, off, 0.6)
+			while colors.size() < road.size():
+				colors.append(gravel)
 			_quad(road, pts[i] + lift, pts[i + 1] + lift, sa, sb, 0.0, half)
 			var surface := road.size()
 			lift.y += 0.025
@@ -123,6 +130,10 @@ static func _roads(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 				colors.append(asphalt)
 			while colors.size() < road.size():
 				colors.append(paint)
+	var uvs := PackedVector2Array()
+	for v in road:
+		uvs.append(Vector2(v.x, v.z) / 7.0)
+	out.road_uvs = uvs
 	out.road = road
 	out.road_colors = colors
 
@@ -176,18 +187,18 @@ static func _scenery(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 				continue
 			var kind := ""
 			if region == "Forest":
-				kind = ("pine" if roll < 0.45 else "oak") if roll < 0.7 else ("bush" if roll < 0.8 else "")
+				kind = ("pine" if roll < 0.45 else ("birch" if roll < 0.52 else "oak")) if roll < 0.7 else ("bush" if roll < 0.8 else "")
 			elif region == "Mountains":
 				kind = "pine" if roll < (0.35 if y < 185.0 else 0.08) else ("rock" if roll > 0.9 else "")
 			elif region == "Countryside" or region == "Lake":
-				kind = "oak" if roll < 0.045 else ("bush" if roll < 0.11 else ("hay" if roll > 0.975 else ""))
+				kind = ("oak" if roll < 0.03 else "birch") if roll < 0.045 else ("bush" if roll < 0.11 else ("hay" if roll > 0.975 else ""))
 			else:
 				kind = "oak" if roll < 0.07 else ""
 			if kind == "":
 				continue
 			var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), Vector3(x, y, z))
 			_put(out, kind, xf)
-			if road_dist < COLLIDE_TREE_DIST and (kind == "pine" or kind == "oak" or kind == "rock"):
+			if road_dist < COLLIDE_TREE_DIST and (kind == "pine" or kind == "oak" or kind == "birch" or kind == "rock"):
 				out.boxes.append([Vector3(0.6, 3.0, 0.6) * s, Transform3D(Basis(), xf.origin + Vector3.UP * 1.5 * s)])
 
 	_roadside(data, lo, out)
@@ -218,7 +229,7 @@ static func _buildings(data: WorldData, lo: Vector2, rng: RandomNumberGenerator,
 					var dir: Vector2 = info.dir
 					var yaw := -dir.angle() + (PI if rng.randf() < 0.5 else 0.0)
 					var xf := _place(data, x, z, yaw, rng.randf_range(0.9, 1.15))
-					_put(out, "house", xf)
+					_put(out, "house" if rng.randf() < 0.6 else "cottage", xf)
 					out.boxes.append([Vector3(8, 6, 7), Transform3D(Basis(Vector3.UP, yaw), xf.origin + Vector3.UP * 3.0)])
 
 
@@ -240,6 +251,16 @@ static func _roadside(data: WorldData, lo: Vector2, out: Dictionary) -> void:
 				if float(data.road_info(q.x, q.z).dist) > half + 0.8:
 					_put(out, "lamp", Transform3D(Basis(Vector3.UP, atan2(side.z, -side.x)), q))
 					out.boxes.append([Vector3(0.3, 6, 0.3), Transform3D(Basis(), q + Vector3.UP * 3.0)])
+			elif region == "Mountains" or region == "Forest" or region == "Lake":
+				var yaw := atan2(along.x, along.z)
+				for s in PackedFloat32Array([1.0, -1.0]):
+					var edge := p + side * (half + 2.2) * s
+					var below := p + side * (half + 16.0) * s
+					if p.y - data.natural_height(below.x, below.z) > 5.0 and float(data.road_info(edge.x, edge.z).dist) > half + 1.5:
+						_put(out, "rail", Transform3D(Basis(Vector3.UP, yaw), edge))
+						out.boxes.append([Vector3(0.25, 0.9, 10.0), Transform3D(Basis(Vector3.UP, yaw), edge + Vector3.UP * 0.45)])
+					elif i % 5 == 0 and float(data.road_info(edge.x, edge.z).dist) > half + 1.5:
+						_put(out, "post", Transform3D(Basis(Vector3.UP, yaw), edge))
 			elif region == "Countryside" and (i / 12) % 3 == 0:
 				for s in PackedFloat32Array([1.0, -1.0]):
 					var q: Vector3 = p + side * (half + 4.0) * s

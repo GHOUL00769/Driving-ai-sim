@@ -15,11 +15,13 @@ uniform float snow = 0.0;
 uniform float dim = 1.0;
 uniform vec2 hole_min = vec2(0.0);
 uniform vec2 hole_max = vec2(0.0);
+uniform sampler2D detail : repeat_enable, filter_linear_mipmap;
 varying vec3 world_pos;
 void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	if (world_pos.x > hole_min.x && world_pos.x < hole_max.x && world_pos.z > hole_min.y && world_pos.z < hole_max.y) discard;
 	vec3 c = mix(COLOR.rgb, vec3(0.9, 0.92, 0.96), snow * 0.9) * dim;
+	c *= 0.62 + 0.5 * texture(detail, world_pos.xz / 23.0).r + 0.26 * texture(detail, world_pos.xz / 3.7).r;
 	ALBEDO = pow(c, vec3(2.2));
 	ROUGHNESS = 0.95;
 }
@@ -50,13 +52,18 @@ func build() -> void:
 	ground_material.shader = shader
 	_far_material = ShaderMaterial.new()
 	_far_material.shader = shader
+	var grain := Textures.noise(128, 0.15, 0.85, 0.06, 3)
+	ground_material.set_shader_parameter("detail", grain)
+	_far_material.set_shader_parameter("detail", grain)
 	road_material = StandardMaterial3D.new()
 	road_material.vertex_color_use_as_albedo = true
 	road_material.vertex_color_is_srgb = true
+	road_material.albedo_texture = Textures.noise(128, 0.62, 1.0, 0.19, 21)
 	road_material.roughness = 0.85
 	road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_build_far()
 	_build_water()
+	_build_signs()
 
 
 func height_at(x: float, z: float) -> float:
@@ -171,7 +178,7 @@ func _add_chunk(d: Dictionary) -> void:
 	var t: Array = d.terrain
 	_add_mesh(node, _array_mesh(t[0], t[1], t[2], t[3]), ground_material)
 	if not d.road.is_empty():
-		_add_mesh(node, _flat_mesh(d.road, d.road_colors), road_material)
+		_add_mesh(node, _flat_mesh(d.road, d.road_colors, d.road_uvs), road_material)
 
 	var body := StaticBody3D.new()
 	var ground := ConcavePolygonShape3D.new()
@@ -224,7 +231,7 @@ func _array_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors:
 	return mesh
 
 
-func _flat_mesh(verts: PackedVector3Array, colors: PackedColorArray) -> ArrayMesh:
+func _flat_mesh(verts: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array) -> ArrayMesh:
 	var normals := PackedVector3Array()
 	normals.resize(verts.size())
 	normals.fill(Vector3.UP)
@@ -233,6 +240,7 @@ func _flat_mesh(verts: PackedVector3Array, colors: PackedColorArray) -> ArrayMes
 	a[Mesh.ARRAY_VERTEX] = verts
 	a[Mesh.ARRAY_NORMAL] = normals
 	a[Mesh.ARRAY_COLOR] = colors
+	a[Mesh.ARRAY_TEX_UV] = uvs
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	return mesh
@@ -264,6 +272,44 @@ func _build_far() -> void:
 	mi.mesh = _array_mesh(verts, normals, colors, indices)
 	mi.material_override = _far_material
 	add_child(mi)
+
+
+## Name boards where roads enter the villages.
+func _build_signs() -> void:
+	for v in data.village_pos.size():
+		var centre: Vector2 = data.village_pos[v]
+		var placed := 0
+		for r in data.points.size():
+			var pts: PackedVector3Array = data.points[r]
+			for i in pts.size() - 1:
+				var d0 := centre.distance_to(Vector2(pts[i].x, pts[i].z))
+				var d1 := centre.distance_to(Vector2(pts[i + 1].x, pts[i + 1].z))
+				if d0 >= 250.0 and d1 < 250.0 or d1 >= 250.0 and d0 < 250.0:
+					var inward := (pts[i + 1] - pts[i]) * (1.0 if d1 < d0 else -1.0)
+					_add_sign(data.village_names[v], pts[i], Vector3(inward.x, 0, inward.z).normalized())
+					placed += 1
+		assert(placed > 0)
+
+
+func _add_sign(text: String, at: Vector3, forward: Vector3) -> void:
+	var node := Node3D.new()
+	var side := Vector3(-forward.z, 0, forward.x)     # right of the driver
+	node.position = at + side * 6.5
+	node.rotation.y = atan2(-forward.x, -forward.z)  # board faces the driver
+	var k := MeshKit.new()
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(s * 1.1, 1.0, 0), Vector3(0.12, 2.0, 0.12), Color(0.4, 0.4, 0.42))
+	k.box(Vector3(0, 2.3, 0), Vector3(3.0, 0.9, 0.08), Color(0.05, 0.35, 0.18))
+	var board := k.add_to(node, _scenery.materials.solid)
+	board.visibility_range_end = 300.0
+	var label := Label3D.new()
+	label.text = text.to_upper()
+	label.font_size = 96
+	label.pixel_size = 0.0048
+	label.position = Vector3(0, 2.3, 0.06)
+	label.visibility_range_end = 200.0
+	node.add_child(label)
+	add_child(node)
 
 
 func _build_water() -> void:

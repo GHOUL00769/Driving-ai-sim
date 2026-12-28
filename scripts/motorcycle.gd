@@ -17,6 +17,7 @@ var tp_marker: Marker3D
 var engine_sound: EngineSound
 
 var _controlled := false
+var _model: BikeModel
 var _fwd_speed := 0.0
 var _rpm := 0.0
 var _lean: Node3D
@@ -47,7 +48,7 @@ func _ready() -> void:
 	_lean.add_child(_headlight)
 
 	fp_marker = Marker3D.new()
-	fp_marker.position = Vector3(0.0, 1.35, 0.0)
+	fp_marker.position = Vector3(0.0, 1.38, -0.05)
 	add_child(fp_marker)
 	tp_marker = Marker3D.new()
 	tp_marker.position = Vector3(0.0, 1.9, 3.0)
@@ -94,6 +95,8 @@ func _physics_process(delta: float) -> void:
 	var rpm_target := clampf(throttle * 0.6 + ratio * 0.4, 0.0, 1.0)
 	_rpm = lerpf(_rpm, rpm_target, clampf(delta * 6.0, 0.0, 1.0))
 	engine_sound.rpm = _rpm
+	for wheel in _model.wheels:
+		wheel.rotate_x(-_fwd_speed / 0.33 * delta)
 	engine_sound.enabled = _controlled
 
 
@@ -109,51 +112,13 @@ func get_speed_kmh() -> float:
 	return _fwd_speed * 3.6
 
 
+func set_first_person(on: bool) -> void:
+	_model.set_first_person(on)
+
+
 func _build_visuals() -> void:
-	var paint := _material(Color(0.1, 0.3, 0.8), 0.4, 0.3)
-	var dark := _material(Color(0.07, 0.07, 0.08), 0.0, 0.8)
-	var chrome := _material(Color(0.75, 0.77, 0.8), 0.9, 0.2)
-	var skin := _material(Color(0.15, 0.15, 0.17), 0.0, 0.6)
-
-	_add_mesh(_box(Vector3(0.3, 0.3, 0.9)), Vector3(0.0, 0.6, 0.0), paint)
-	_add_mesh(_box(Vector3(0.25, 0.12, 0.5)), Vector3(0.0, 0.5, 0.35), dark)
-	_add_mesh(_box(Vector3(0.3, 0.3, 0.4)), Vector3(0.0, 0.3, 0.0), dark)
-	_add_mesh(_wheel_mesh(), Vector3(0.0, 0.33, -0.7), dark, Vector3(0.0, 0.0, PI * 0.5))
-	_add_mesh(_wheel_mesh(), Vector3(0.0, 0.33, 0.7), dark, Vector3(0.0, 0.0, PI * 0.5))
-	_add_mesh(_box(Vector3(0.5, 0.04, 0.04)), Vector3(0.0, 1.0, -0.45), chrome)
-
-	var rider := CapsuleMesh.new()
-	rider.radius = 0.22
-	rider.height = 0.9
-	_add_mesh(rider, Vector3(0.0, 1.0, 0.2), skin, Vector3(-0.3, 0.0, 0.0))
-
-
-func _add_mesh(mesh: Mesh, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	_lean.add_child(mi)
-
-
-func _box(size: Vector3) -> BoxMesh:
-	var b := BoxMesh.new()
-	b.size = size
-	return b
-
-
-func _wheel_mesh() -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = 0.33
-	c.bottom_radius = 0.33
-	c.height = 0.16
-	return c
-
-
-func _material(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.metallic = metallic
-	m.roughness = roughness
-	return m
+	_model = BikeModel.new()
+	_lean.add_child(_model)
+	var shadow := MeshKit.blob_shadow(Vector2(1.1, 2.4))
+	shadow.position.y = 0.03
+	add_child(shadow)

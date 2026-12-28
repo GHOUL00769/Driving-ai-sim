@@ -36,6 +36,24 @@ func _init() -> void:
 		[_cyl(0.25, 0.34, 2.6, 5), Vector3(0, 1.3, 0), trunk],
 		[_ball(2.3, 3.4), Vector3(0, 4.0, 0), Color(0.22, 0.43, 0.14)],
 		[_ball(1.5, 2.4), Vector3(1.1, 5.0, 0.4), Color(0.29, 0.50, 0.17)]])
+	meshes.birch = _combine([
+		[_cyl(0.14, 0.2, 3.6, 5), Vector3(0, 1.8, 0), Color(0.86, 0.85, 0.80)],
+		[_ball(1.5, 3.6), Vector3(0, 4.6, 0), Color(0.55, 0.60, 0.16)],
+		[_ball(1.0, 2.0), Vector3(-0.7, 3.8, 0.3), Color(0.44, 0.54, 0.14)]])
+	meshes.rail = _combine([
+		[_box(Vector3(0.10, 0.28, 10.1)), Vector3(0, 0.65, 0), Color(0.72, 0.74, 0.77)],
+		[_box(Vector3(0.12, 0.8, 0.12)), Vector3(0, 0.4, -3.3), Color(0.4, 0.41, 0.43)],
+		[_box(Vector3(0.12, 0.8, 0.12)), Vector3(0, 0.4, 3.3), Color(0.4, 0.41, 0.43)]])
+	meshes.post = _combine([
+		[_box(Vector3(0.12, 0.8, 0.12)), Vector3(0, 0.4, 0), Color(0.93, 0.93, 0.90)],
+		[_box(Vector3(0.13, 0.16, 0.13)), Vector3(0, 0.82, 0), Color(0.85, 0.12, 0.08)]])
+	meshes.cottage = _combine([
+		[_box(Vector3(7.0, 3.4, 6.0)), Vector3(0, 1.7, 0), Color(0.74, 0.55, 0.40)],
+		[_roof(Vector3(8.0, 3.0, 6.8)), Vector3(0, 4.9, 0), Color(0.24, 0.26, 0.31)],
+		[_box(Vector3(0.7, 2.0, 0.7)), Vector3(2.0, 5.2, 0), Color(0.45, 0.22, 0.17)],
+		[_box(Vector3(1.1, 2.0, 0.1)), Vector3(-1.6, 1.0, 3.02), trunk],
+		[_box(Vector3(2.0, 1.2, 0.1)), Vector3(1.4, 1.9, 3.02), Color(0.93, 0.93, 0.9)],
+		[_box(Vector3(1.8, 1.0, 0.12)), Vector3(1.4, 1.9, 3.02), Color(0.25, 0.36, 0.47)]])
 	meshes.bush = _combine([[_ball(0.9, 1.2), Vector3(0, 0.45, 0), Color(0.24, 0.40, 0.15)]])
 	meshes.rock = _combine([[_ball(1.3, 1.7), Vector3(0, 0.35, 0), Color(0.45, 0.43, 0.40)]])
 	meshes.hay = _combine([[_cyl(0.8, 0.8, 1.3, 8), Vector3(0, 0.8, 0), Color(0.80, 0.68, 0.32),
@@ -52,6 +70,7 @@ func _init() -> void:
 	meshes.house = _combine([
 		[_box(Vector3(8.0, 4.0, 7.0)), Vector3(0, 2.0, 0), Color(0.93, 0.88, 0.78)],
 		[_roof(Vector3(9.0, 2.8, 7.8)), Vector3(0, 5.4, 0), Color(0.60, 0.24, 0.17)],
+		[_box(Vector3(0.8, 2.2, 0.8)), Vector3(-2.6, 5.6, 0), Color(0.45, 0.22, 0.17)],
 		[_box(Vector3(1.2, 2.2, 0.1)), Vector3(0, 1.1, 3.52), trunk],
 		[_box(Vector3(1.4, 1.1, 0.1)), Vector3(-2.4, 2.2, 3.52), Color(0.25, 0.35, 0.45)],
 		[_box(Vector3(1.4, 1.1, 0.1)), Vector3(2.4, 2.2, 3.52), Color(0.25, 0.35, 0.45)]])
@@ -182,6 +201,17 @@ func _building(size: Vector3, tint: Color) -> ArrayMesh:
 		st.set_color(tint.darkened(0.45))
 		st.set_uv(Vector2(0.02, 0.02))
 		st.add_vertex(p)
+	# Darker ground floor with a canopy, and a plant room on the roof.
+	for extra in [[Vector3(0, 1.6, 0), Vector3(size.x + 0.5, 0.35, size.z + 0.5), tint.darkened(0.6)],
+			[Vector3(size.x * 0.18, size.y + 1.1, -size.z * 0.12), Vector3(size.x * 0.36, 2.2, size.z * 0.36), tint.darkened(0.3)]]:
+		var box := BoxMesh.new()
+		box.size = extra[1]
+		var a := box.get_mesh_arrays()
+		for i in a[Mesh.ARRAY_INDEX]:
+			st.set_normal(a[Mesh.ARRAY_NORMAL][i])
+			st.set_color(extra[2])
+			st.set_uv(Vector2(0.02, 0.02))
+			st.add_vertex(a[Mesh.ARRAY_VERTEX][i] + extra[0])
 	var mesh := st.commit()
 	mesh.surface_set_material(0, materials.window)
 	return mesh

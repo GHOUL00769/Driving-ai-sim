@@ -21,14 +21,17 @@ var is_night := false
 
 var _env: Environment
 var _sun: DirectionalLight3D
-var _sky: ProceduralSkyMaterial
+var _sky: ShaderMaterial
+var _last := Color(-1, -1, -1)
 var _wait := 0.0
 
 
 func setup(env: Environment, sun: DirectionalLight3D) -> void:
 	_env = env
 	_sun = sun
-	_sky = ProceduralSkyMaterial.new()
+	_sky = ShaderMaterial.new()
+	_sky.shader = preload("res://scripts/sky.gdshader")
+	_sky.set_shader_parameter("noise", Textures.noise(256, -0.1, 1.1, 0.012, 5))
 	var sky := Sky.new()
 	sky.sky_material = _sky
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
@@ -73,13 +76,14 @@ func _apply() -> void:
 
 	var top := NIGHT_TOP.lerp(DAY_TOP, daylight).lerp(OVERCAST, weather_darkness * 0.6)
 	var horizon := NIGHT_HORIZON.lerp(DAY_HORIZON, daylight).lerp(OVERCAST, weather_darkness * 0.5)
-	var old_top := _sky.sky_top_color
-	var old_horizon := _sky.sky_horizon_color
-	if absf(old_top.r - top.r) + absf(old_top.b - top.b) + absf(old_horizon.r - horizon.r) > 0.01:
-		_sky.sky_top_color = top
-		_sky.sky_horizon_color = horizon
-		_sky.ground_horizon_color = horizon.darkened(0.3)
-		_sky.ground_bottom_color = horizon.darkened(0.6)
+	var clouds := clampf(0.35 + weather_darkness * 1.3, 0.0, 1.0)
+	var key := Color(top.r + horizon.r, top.g + horizon.g + clouds, top.b + horizon.b)
+	if absf(key.r - _last.r) + absf(key.g - _last.g) + absf(key.b - _last.b) > 0.01:
+		_last = key
+		_sky.set_shader_parameter("top_color", top)
+		_sky.set_shader_parameter("horizon_color", horizon)
+		_sky.set_shader_parameter("clouds", clouds)
+		_sky.set_shader_parameter("daylight", daylight)
 	_env.fog_light_color = horizon
 	_env.ambient_light_color = NIGHT_AMBIENT.lerp(DAY_AMBIENT, daylight)
 	_env.ambient_light_energy = 1.0

@@ -25,7 +25,9 @@ func _ready() -> void:
 	add_child(world_env)
 
 	sun = DirectionalLight3D.new()
-	sun.shadow_enabled = false  # real-time shadows are too costly on low-end phones
+	sun.shadow_enabled = false  # only the HIGH preset turns shadows on
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 45.0
 	add_child(sun)
 
 	world = WorldBuilder.new()
@@ -102,6 +104,7 @@ func _on_tap(action: String) -> void:
 	match action:
 		"camera_toggle":
 			camera.first_person = not camera.first_person
+			vehicles[active].set_first_person(camera.first_person)
 		"weather_cycle":
 			weather.cycle()
 		"time_skip":
@@ -121,6 +124,7 @@ func _apply_quality(level: int) -> void:
 	weather.set_particle_ratio(GraphicsSettings.PARTICLES[level])
 	vehicles[0].set_headlight_count(GraphicsSettings.HEADLIGHTS[level])
 	camera.far = GraphicsSettings.VIEW[level]
+	sun.shadow_enabled = GraphicsSettings.SHADOWS[level]
 	hud.quality_name = GraphicsSettings.NAMES[level]
 	_refresh_lights()
 
@@ -158,6 +162,7 @@ func _activate(index: int) -> void:
 	active = index
 	var v = vehicles[active]
 	v.set_controlled(true)
+	v.set_first_person(camera.first_person)
 	camera.fp_anchor = v.fp_marker
 	camera.tp_anchor = v.tp_marker
 	camera.look_node = v

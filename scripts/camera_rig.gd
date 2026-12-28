@@ -30,4 +30,4 @@ func _process(delta: float) -> void:
 			pos.y = maxf(pos.y, float(ground.call(pos.x, pos.z)) + 0.8)
 		global_position = pos
 		if look_node != null:
-			look_at(look_node.global_position + Vector3.UP * 1.2, Vector3.UP)
+			look_at(look_node.global_position + Vector3.UP * 0.7, Vector3.UP)

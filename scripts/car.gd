@@ -18,6 +18,7 @@ var tp_marker: Marker3D
 var engine_sound: EngineSound
 
 var _controlled := false
+var _model: CarModel
 var headlight_count := 2
 var _lights_on := false
 var _headlights: Array[SpotLight3D] = []
@@ -90,6 +91,8 @@ func _physics_process(delta: float) -> void:
 	var rpm_target := clampf(throttle * 0.7 + speed / MAX_SPEED * 0.3, 0.0, 1.0)
 	_rpm = lerpf(_rpm, rpm_target, clampf(delta * 6.0, 0.0, 1.0))
 	engine_sound.rpm = _rpm
+	_model.steering_wheel.rotation.z = steering * 5.0
+	_model.needle.rotation.z = lerpf(2.2, -2.2, clampf(speed / MAX_SPEED, 0.0, 1.0))
 	engine_sound.enabled = _controlled
 
 
@@ -114,25 +117,40 @@ func get_speed_kmh() -> float:
 	return linear_velocity.length() * 3.6
 
 
+func set_first_person(on: bool) -> void:
+	_model.set_first_person(on)
+
+
+## Collision boxes drive the physics; the model is visual only.
 func _build_body() -> void:
-	var paint := _material(Color(0.7, 0.1, 0.1), 0.3, 0.35)
-	var glass := _material(Color(0.08, 0.1, 0.13), 0.0, 0.05)
-	_add_box(Vector3(0.0, 0.45, 0.0), Vector3(1.8, 0.6, 4.0), paint)
-	_add_box(Vector3(0.0, 1.02, -0.25), Vector3(1.6, 0.5, 2.0), glass)
+	_add_box(Vector3(0.0, 0.45, 0.0), Vector3(1.8, 0.6, 4.0))
+	_add_box(Vector3(0.0, 1.02, -0.25), Vector3(1.6, 0.5, 2.0))
+	_model = CarModel.new()
+	add_child(_model)
 
 
 func _build_wheels() -> void:
-	var rubber := _material(Color(0.05, 0.05, 0.05), 0.0, 0.9)
-	_add_wheel(Vector3(-0.85, -0.25, -1.35), true, false, rubber)
-	_add_wheel(Vector3(0.85, -0.25, -1.35), true, false, rubber)
-	_add_wheel(Vector3(-0.85, -0.25, 1.35), false, true, rubber)
-	_add_wheel(Vector3(0.85, -0.25, 1.35), false, true, rubber)
+	var rubber := MeshKit.new()
+	var dark := Color(0.05, 0.05, 0.055)
+	var alloy := Color(0.75, 0.77, 0.80)
+	rubber.tube(Vector3(-0.12, 0, 0), Vector3(0.12, 0, 0), 0.34, 0.34, 16, dark)
+	for s in [-1.0, 1.0]:
+		rubber.tube(Vector3(s * 0.10, 0, 0), Vector3(s * 0.125, 0, 0), 0.23, 0.23, 16, alloy.darkened(0.55))
+		rubber.tube(Vector3(s * 0.10, 0, 0), Vector3(s * 0.15, 0, 0), 0.06, 0.05, 8, alloy)
+		for i in 5:
+			var a := TAU * i / 5.0
+			rubber.tube(Vector3(s * 0.135, 0, 0), Vector3(s * 0.135, cos(a) * 0.22, sin(a) * 0.22), 0.035, 0.025, 4, alloy)
+	var mesh := rubber.mesh(MeshKit.material(0.55, 0.2))
+	_add_wheel(Vector3(-0.85, -0.25, -1.35), true, false, mesh)
+	_add_wheel(Vector3(0.85, -0.25, -1.35), true, false, mesh)
+	_add_wheel(Vector3(-0.85, -0.25, 1.35), false, true, mesh)
+	_add_wheel(Vector3(0.85, -0.25, 1.35), false, true, mesh)
 
 
 func _build_lights_and_markers() -> void:
 	for x in [-0.6, 0.6]:
 		var light := SpotLight3D.new()
-		light.position = Vector3(x, 0.5, -2.05)
+		light.position = Vector3(x, -0.1, -2.25)
 		light.spot_range = 60.0
 		light.spot_angle = 28.0
 		light.light_energy = 3.0
@@ -142,22 +160,14 @@ func _build_lights_and_markers() -> void:
 		_headlights.append(light)
 
 	fp_marker = Marker3D.new()
-	fp_marker.position = Vector3(-0.35, 1.0, -0.4)
+	fp_marker.position = Vector3(-0.38, 0.48, 0.12)
 	add_child(fp_marker)
 	tp_marker = Marker3D.new()
-	tp_marker.position = Vector3(0.0, 1.7, 4.2)
+	tp_marker.position = Vector3(0.0, 1.35, 5.0)
 	add_child(tp_marker)
 
 
-func _add_box(pos: Vector3, size: Vector3, mat: Material) -> void:
-	var box := BoxMesh.new()
-	box.size = size
-	var mi := MeshInstance3D.new()
-	mi.mesh = box
-	mi.material_override = mat
-	mi.position = pos
-	add_child(mi)
-
+func _add_box(pos: Vector3, size: Vector3) -> void:
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var cs := CollisionShape3D.new()
@@ -166,7 +176,7 @@ func _add_box(pos: Vector3, size: Vector3, mat: Material) -> void:
 	add_child(cs)
 
 
-func _add_wheel(pos: Vector3, steer: bool, drive: bool, mat: Material) -> void:
+func _add_wheel(pos: Vector3, steer: bool, drive: bool, mesh: Mesh) -> void:
 	var w := VehicleWheel3D.new()
 	w.position = pos
 	w.wheel_radius = 0.34
@@ -182,23 +192,9 @@ func _add_wheel(pos: Vector3, steer: bool, drive: bool, mat: Material) -> void:
 	w.use_as_traction = drive
 	add_child(w)
 
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.34
-	cyl.bottom_radius = 0.34
-	cyl.height = 0.24
 	var mi := MeshInstance3D.new()
-	mi.mesh = cyl
-	mi.material_override = mat
-	mi.rotation.z = PI * 0.5
+	mi.mesh = mesh
 	w.add_child(mi)
 
 	if drive:
 		_rear_wheels.append(w)
-
-
-func _material(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.metallic = metallic
-	m.roughness = roughness
-	return m
