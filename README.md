@@ -106,3 +106,9 @@ Only needed for Play Store builds. Do not commit keystores. Create a keystore on
 own machine and store it and its passwords as GitHub Actions secrets. Then add a release
 step that sets `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `..._USER` and `..._PASSWORD` and
 runs `--export-release "Android"`. Ask for this step when you need it.
+
+## Performance
+
+The LOW preset (default) lights the world per vertex, renders 3D at 55% scale and
+hides wet-road reflection streaks. Rain and snow are animated in a shader. The
+small "cpu ms" figure next to the FPS counter is the game logic and physics time.

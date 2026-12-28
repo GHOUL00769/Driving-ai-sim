@@ -142,23 +142,6 @@ jobs:
             --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
             --resolution 1520x720 --script res://tests/bench.gd
 
-      - name: AB compare
-        timeout-minutes: 10
-        continue-on-error: true
-        run: |
-          git fetch -q --depth=1 origin cbd3533c8c738a79617a9a3459b3eb1e2f724d4b
-          git worktree add -q /tmp/old FETCH_HEAD
-          mkdir -p /tmp/old/tests && cp tests/bench.gd /tmp/old/tests/
-          "$HOME/godot/godot" --headless --path /tmp/old --import > /dev/null 2>&1
-          for round in 1 2; do
-            for side in /tmp/old "$PWD"; do
-              name=old; [ "$side" = "$PWD" ] && name=new
-              timeout 250 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path "$side" \
-                --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
-                --resolution 1520x720 --script res://tests/bench.gd | grep BENCH | sed "s/BENCH/BENCH $name/"
-            done
-          done
-
       - name: Screenshots (software rendering)
         timeout-minutes: 5
         continue-on-error: true
