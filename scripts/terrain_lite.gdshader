@@ -13,7 +13,7 @@ void vertex() {
 	lit = light_at(NORMAL);
 }
 void fragment() {
-	float d = 0.62 + 0.76 * texture(detail, at / 9.0).r;
+	float d = 0.66 + 0.8 * texture(detail, at / 9.0).r;
 	vec3 c = base * d * d;
 	ALBEDO = c * (lit + night * 0.16) + vec3(0.001, 0.0015, 0.004) * night;
 }
