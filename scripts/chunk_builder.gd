@@ -67,7 +67,7 @@ static func _roads(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 			var lift := Vector3(0, ROAD_LIFT, 0)
 			_quad(road, pts[i] + lift, pts[i + 1] + lift, sa, sb, 0.0, half)
 			lift.y += 0.025
-			for off in [half - 0.4, -(half - 0.4)]:
+			for off in PackedFloat32Array([half - 0.4, -(half - 0.4)]):
 				_quad(lines, pts[i] + lift, pts[i + 1] + lift, sa, sb, off, 0.11)
 			var a := pts[i].lerp(pts[i + 1], 0.2) + lift
 			var b := pts[i].lerp(pts[i + 1], 0.7) + lift
@@ -145,7 +145,7 @@ static func _scenery(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 static func _buildings(data: WorldData, lo: Vector2, rng: RandomNumberGenerator, out: Dictionary) -> void:
 	# World-aligned lots so neighbouring chunks never overlap.
 	var lot := 25.0
-	var sizes := [Vector3(16, 14, 14), Vector3(18, 26, 16), Vector3(14, 44, 14)]
+	var sizes := PackedVector3Array([Vector3(16, 14, 14), Vector3(18, 26, 16), Vector3(14, 44, 14)])
 	for j in 8:
 		for i in 8:
 			var x := lo.x + (i + 0.5) * lot
@@ -162,8 +162,8 @@ static func _buildings(data: WorldData, lo: Vector2, rng: RandomNumberGenerator,
 				_put(out, "tower%d" % k, Transform3D(Basis(), Vector3(x, y, z)))
 				out.boxes.append([sizes[k], Transform3D(Basis(), Vector3(x, y + sizes[k].y * 0.5, z))])
 				continue
-			for v in WorldData.VILLAGES:
-				if p.distance_to(v[1]) < 230.0 and d > 16.0 and d < 55.0 and rng.randf() < 0.55:
+			for centre in data.village_pos:
+				if p.distance_to(centre) < 230.0 and d > 16.0 and d < 55.0 and rng.randf() < 0.55:
 					var dir: Vector2 = info.dir
 					var yaw := -dir.angle() + (PI if rng.randf() < 0.5 else 0.0)
 					var xf := _place(data, x, z, yaw, rng.randf_range(0.9, 1.15))
@@ -190,7 +190,7 @@ static func _roadside(data: WorldData, lo: Vector2, out: Dictionary) -> void:
 					_put(out, "lamp", Transform3D(Basis(Vector3.UP, atan2(side.z, -side.x)), q))
 					out.boxes.append([Vector3(0.3, 6, 0.3), Transform3D(Basis(), q + Vector3.UP * 3.0)])
 			elif region == "Countryside" and (i / 12) % 3 == 0:
-				for s in [1.0, -1.0]:
+				for s in PackedFloat32Array([1.0, -1.0]):
 					var q: Vector3 = p + side * (half + 4.0) * s
 					if float(data.road_info(q.x, q.z).dist) > half + 3.0:
 						_put(out, "fence", Transform3D(Basis(Vector3.UP, atan2(along.x, along.z)), q))

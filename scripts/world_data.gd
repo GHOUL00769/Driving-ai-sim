@@ -13,13 +13,10 @@ const LAKE_CENTER := Vector2(1150.0, 2750.0)
 const LAKE_RADIUS := 380.0
 const WATER_Y := -3.0
 
-# name, centre, ground height
-const VILLAGES := [
-	["Eastfield", Vector2(2200, 300), 6.0],
-	["Lakeside", Vector2(500, 2200), 2.0],
-	["Pinewood", Vector2(-2300, 900), 8.0],
-	["Hillcrest", Vector2(1900, -1500), 40.0],
-]
+# Packed arrays: chunk threads read these, and nested const Arrays proved unsafe.
+var village_names := PackedStringArray(["Eastfield", "Lakeside", "Pinewood", "Hillcrest"])
+var village_pos := PackedVector2Array([Vector2(2200, 300), Vector2(500, 2200), Vector2(-2300, 900), Vector2(1900, -1500)])
+var village_height := PackedFloat32Array([6.0, 2.0, 8.0, 40.0])
 
 # Each road is a list of (x, height, z) points. Roads join where points are equal.
 const ROADS := [
@@ -136,9 +133,8 @@ func natural_height(x: float, z: float) -> float:
 	h += smoothstep(3200.0, 3900.0, maxf(absf(x), absf(z))) * 190.0  # rim hides the map edge
 	var p := Vector2(x, z)
 	h = lerpf(0.0, h, smoothstep(CITY_RADIUS, CITY_RADIUS + 260.0, p.length()))
-	for v in VILLAGES:
-		var centre: Vector2 = v[1]
-		h = lerpf(v[2], h, smoothstep(170.0, 420.0, p.distance_to(centre)))
+	for i in village_pos.size():
+		h = lerpf(village_height[i], h, smoothstep(170.0, 420.0, p.distance_to(village_pos[i])))
 	var lake := p.distance_to(LAKE_CENTER)
 	h = lerpf(-9.0, h, smoothstep(LAKE_RADIUS * 0.7, LAKE_RADIUS * 1.35, lake))
 	return h
@@ -158,9 +154,9 @@ func height_at(x: float, z: float) -> float:
 
 func region(x: float, z: float) -> String:
 	var p := Vector2(x, z)
-	for v in VILLAGES:
-		if p.distance_to(v[1]) < 260.0:
-			return v[0]
+	for i in village_pos.size():
+		if p.distance_to(village_pos[i]) < 260.0:
+			return village_names[i]
 	if p.length() < CITY_RADIUS + 60.0:
 		return "City"
 	if p.distance_to(LAKE_CENTER) < LAKE_RADIUS * 1.6:
@@ -180,8 +176,12 @@ func is_forest(x: float, z: float) -> bool:
 func ground_color(x: float, z: float, h: float, slope: float) -> Color:
 	var cell := Vector2i(floori((x + _hills.get_noise_2d(x, z) * 30.0) / 110.0), floori(z / 140.0))
 	var k := absi(hash(cell)) % 5
-	var c: Color = [Color(0.31, 0.47, 0.19), Color(0.40, 0.52, 0.22), Color(0.66, 0.58, 0.27),
-		Color(0.27, 0.42, 0.17), Color(0.45, 0.35, 0.22)][k]
+	var c := Color(0.31, 0.47, 0.19)
+	match k:
+		1: c = Color(0.40, 0.52, 0.22)
+		2: c = Color(0.66, 0.58, 0.27)
+		3: c = Color(0.27, 0.42, 0.17)
+		4: c = Color(0.45, 0.35, 0.22)
 	if is_forest(x, z):
 		c = Color(0.18, 0.30, 0.13)
 	if x * x + z * z < CITY_RADIUS * CITY_RADIUS:
