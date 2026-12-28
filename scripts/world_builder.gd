@@ -1,217 +1,283 @@
 class_name WorldBuilder
 extends Node3D
-## Builds the terrain, the ring road, roadside trees and a few buildings.
-## Terrain is flat near the road and gently hilly far away (hidden by fog).
+## Streams terrain chunks around `focus`, and draws one coarse mesh of the whole
+## map for the horizon. Chunk data is generated on worker threads.
 
-const RX := 130.0            # ring road half-size along X (m)
-const RZ := 85.0            # ring road half-size along Z (m)
-const ROAD_HALF_WIDTH := 4.0
-const ROAD_Y := 0.04
-const LINE_Y := 0.07
-const RING_POINTS := 192
-const GRID := 97             # heightmap samples per side (low-end friendly)
-const CELL := 8.0            # metres between heightmap samples (~770 m square)
+const NEAR := 2              # chunks loaded each way (5 x 5)
+const KEEP := 3              # chunks further than this are freed
+const FAR_CELL := 100.0
+const SCENERY_RANGE := 420.0
 
-var ground_material: StandardMaterial3D
+const TERRAIN_SHADER := """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+uniform float snow = 0.0;
+uniform float dim = 1.0;
+uniform vec2 hole_min = vec2(0.0);
+uniform vec2 hole_max = vec2(0.0);
+varying vec3 world_pos;
+void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	if (world_pos.x > hole_min.x && world_pos.x < hole_max.x && world_pos.z > hole_min.y && world_pos.z < hole_max.y) discard;
+	vec3 c = mix(COLOR.rgb, vec3(0.9, 0.92, 0.96), snow * 0.9) * dim;
+	ALBEDO = pow(c, vec3(2.2));
+	ROUGHNESS = 0.95;
+}
+"""
+
+var data: WorldData
+var focus: Node3D
+var ground_material: ShaderMaterial
 var road_material: StandardMaterial3D
-var tree_material: StandardMaterial3D
+var chunks := {}              # Vector2i -> Node3D
 
-var _noise := FastNoiseLite.new()
+var _far_material: ShaderMaterial
 var _line_material: StandardMaterial3D
+var _scenery: Scenery
+var _tasks := {}              # Vector2i -> task id
+var _results := {}            # Vector2i -> data, guarded by _mutex
+var _mutex := Mutex.new()
+var _centre := Vector2i(99999, 99999)
+var _queue: Array[Vector2i] = []
 
 
 func build() -> void:
-	_noise.seed = 1337
-	_noise.frequency = 0.004
-	_noise.fractal_octaves = 3
-
-	ground_material = _material(Color(0.3, 0.48, 0.22), 0.0, 0.95)
-	ground_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	road_material = _material(Color(0.13, 0.13, 0.14), 0.0, 0.85)
+	data = WorldData.new()
+	_scenery = Scenery.new()
+	var shader := Shader.new()
+	shader.code = TERRAIN_SHADER
+	ground_material = ShaderMaterial.new()
+	ground_material.shader = shader
+	_far_material = ShaderMaterial.new()
+	_far_material.shader = shader
+	road_material = StandardMaterial3D.new()
+	road_material.albedo_color = Color(0.14, 0.14, 0.155)
+	road_material.roughness = 0.85
 	road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_line_material = _material(Color(0.92, 0.92, 0.88), 0.0, 0.6)
+	_line_material = StandardMaterial3D.new()
+	_line_material.albedo_color = Color(0.93, 0.92, 0.82)
+	_line_material.roughness = 0.6
 	_line_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	tree_material = _material(Color(0.12, 0.35, 0.14), 0.0, 0.9)
-
-	_build_ground()
-	_build_road()
-	_build_props()
+	_build_far()
+	_build_water()
 
 
-## Height of the terrain at a world position.
 func height_at(x: float, z: float) -> float:
-	var hill := smoothstep(170.0, 380.0, Vector2(x, z).length())
-	return _noise.get_noise_2d(x, z) * 28.0 * hill
+	return data.height_at(x, z)
 
 
-func _build_ground() -> void:
-	var half := (GRID - 1) * CELL * 0.5
-	var heights := PackedFloat32Array()
-	heights.resize(GRID * GRID)
-	for z in GRID:
-		for x in GRID:
-			heights[z * GRID + x] = height_at(x * CELL - half, z * CELL - half)
+static func chunk_of(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / ChunkBuilder.SIZE), floori(p.z / ChunkBuilder.SIZE))
 
-	# Visible mesh (normals are set explicitly to up; culling is disabled).
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_material(ground_material)
-	for z in GRID - 1:
-		for x in GRID - 1:
-			var p00 := _grid_vertex(heights, x, z, half)
-			var p10 := _grid_vertex(heights, x + 1, z, half)
-			var p01 := _grid_vertex(heights, x, z + 1, half)
-			var p11 := _grid_vertex(heights, x + 1, z + 1, half)
-			_tri(st, p00, p10, p11)
-			_tri(st, p00, p11, p01)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	add_child(mi)
 
-	# Collision: heightmap scaled to CELL metres per sample.
-	var shape := HeightMapShape3D.new()
-	shape.map_width = GRID
-	shape.map_depth = GRID
-	shape.map_data = heights
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	cs.scale = Vector3(CELL, 1.0, CELL)
+## Weather effects on the ground, for both near and distant terrain.
+func set_ground(snow: float, dim: float) -> void:
+	for m in [ground_material, _far_material]:
+		m.set_shader_parameter("snow", snow)
+		m.set_shader_parameter("dim", dim)
+
+
+func _process(_delta: float) -> void:
+	if focus != null:
+		update(focus.global_position)
+
+
+## Makes sure the ground around `pos` exists and streams in the rest.
+func update(pos: Vector3) -> void:
+	var c := chunk_of(pos)
+	if c != _centre:
+		_centre = c
+		_queue.clear()
+		for dz in range(-NEAR, NEAR + 1):
+			for dx in range(-NEAR, NEAR + 1):
+				_queue.append(c + Vector2i(dx, dz))
+		_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return (a - c).length_squared() < (b - c).length_squared())
+		for key in chunks.keys():
+			if maxi(absi(key.x - c.x), absi(key.y - c.y)) > KEEP:
+				chunks[key].queue_free()
+				chunks.erase(key)
+
+	# The 3 x 3 block under the vehicle must exist now, whatever the cost.
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var key := c + Vector2i(dx, dz)
+			if not chunks.has(key):
+				if _tasks.has(key):
+					_finish(key)
+				else:
+					_add_chunk(ChunkBuilder.generate(data, key))
+
+	# Outer ring: generate in the background, add at most one chunk per frame.
+	for key in _tasks.keys():
+		if WorkerThreadPool.is_task_completed(_tasks[key]):
+			_finish(key)
+			break
+	for key in _queue:
+		if _tasks.size() >= 2:
+			break
+		if not chunks.has(key) and not _tasks.has(key):
+			_tasks[key] = WorkerThreadPool.add_task(_generate_task.bind(key))
+	_update_hole(c)
+
+
+func _generate_task(key: Vector2i) -> void:
+	var result := ChunkBuilder.generate(data, key)
+	_mutex.lock()
+	_results[key] = result
+	_mutex.unlock()
+
+
+func _finish(key: Vector2i) -> void:
+	WorkerThreadPool.wait_for_task_completion(_tasks[key])
+	_tasks.erase(key)
+	_mutex.lock()
+	var result: Dictionary = _results[key]
+	_results.erase(key)
+	_mutex.unlock()
+	if maxi(absi(key.x - _centre.x), absi(key.y - _centre.y)) <= KEEP:
+		_add_chunk(result)
+
+
+func _exit_tree() -> void:
+	for key in _tasks.keys():
+		WorkerThreadPool.wait_for_task_completion(_tasks[key])
+	_tasks.clear()
+
+
+## Hides the coarse mesh wherever detailed chunks are complete.
+func _update_hole(c: Vector2i) -> void:
+	var radius := 1
+	var full := true
+	for key in _queue:
+		if not chunks.has(key):
+			full = false
+			break
+	if full:
+		radius = NEAR
+	var lo := Vector2(c - Vector2i(radius, radius)) * ChunkBuilder.SIZE + Vector2(3, 3)
+	var hi := Vector2(c + Vector2i(radius + 1, radius + 1)) * ChunkBuilder.SIZE - Vector2(3, 3)
+	_far_material.set_shader_parameter("hole_min", lo)
+	_far_material.set_shader_parameter("hole_max", hi)
+
+
+func _add_chunk(d: Dictionary) -> void:
+	var node := Node3D.new()
+	var t: Array = d.terrain
+	_add_mesh(node, _array_mesh(t[0], t[1], t[2], t[3]), ground_material)
+	if not d.road.is_empty():
+		_add_mesh(node, _flat_mesh(d.road), road_material)
+		_add_mesh(node, _flat_mesh(d.lines), _line_material)
+
 	var body := StaticBody3D.new()
+	var ground := ConcavePolygonShape3D.new()
+	ground.backface_collision = true
+	ground.set_faces(d.faces)
+	var cs := CollisionShape3D.new()
+	cs.shape = ground
 	body.add_child(cs)
-	add_child(body)
+	for b in d.boxes:
+		var box := BoxShape3D.new()
+		box.size = b[0]
+		var shape := CollisionShape3D.new()
+		shape.shape = box
+		shape.transform = b[1]
+		body.add_child(shape)
+	node.add_child(body)
+
+	for kind in d.instances:
+		var list: Array = d.instances[kind]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _scenery.meshes[kind]
+		mm.instance_count = list.size()
+		# Instances are stored relative to the chunk centre for distance fading.
+		var origin := Vector3((d.coord.x + 0.5) * ChunkBuilder.SIZE, 0.0, (d.coord.y + 0.5) * ChunkBuilder.SIZE)
+		origin.y = list[0].origin.y
+		for i in list.size():
+			var xf: Transform3D = list[i]
+			xf.origin -= origin
+			mm.set_instance_transform(i, xf)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.position = origin
+		if not kind.begins_with("tower") and kind != "house":
+			mmi.visibility_range_end = SCENERY_RANGE
+		node.add_child(mmi)
+
+	add_child(node)
+	chunks[d.coord] = node
 
 
-func _grid_vertex(heights: PackedFloat32Array, x: int, z: int, half: float) -> Vector3:
-	return Vector3(x * CELL - half, heights[z * GRID + x], z * CELL - half)
-
-
-func _build_road() -> void:
-	var pts := _ring_points(ROAD_Y)
-	var line_pts := _ring_points(LINE_Y)
-	_strip(pts, ROAD_HALF_WIDTH, 0.0, 0, road_material)
-	_strip(line_pts, 0.12, 0.0, 2, _line_material)                       # dashed centre
-	_strip(line_pts, 0.14, ROAD_HALF_WIDTH - 0.35, 0, _line_material)    # edge lines
-	_strip(line_pts, 0.14, -(ROAD_HALF_WIDTH - 0.35), 0, _line_material)
-
-
-func _ring_points(y: float) -> PackedVector3Array:
-	var pts := PackedVector3Array()
-	for i in RING_POINTS:
-		var t := TAU * float(i) / RING_POINTS
-		pts.append(Vector3(RX * cos(t), y, RZ * sin(t)))
-	return pts
-
-
-## Builds a ribbon of quads along a closed polyline.
-## offset moves the ribbon sideways; dash > 0 skips every other block of `dash` segments.
-func _strip(pts: PackedVector3Array, half_w: float, offset: float, dash: int, mat: Material) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_material(mat)
-	var n := pts.size()
-	for i in n:
-		if dash > 0 and (i / dash) % 2 == 1:
-			continue
-		var j := (i + 1) % n
-		var sa := _side(pts, i)
-		var sb := _side(pts, j)
-		var a := pts[i] + sa * offset
-		var b := pts[j] + sb * offset
-		var a0 := a - sa * half_w
-		var a1 := a + sa * half_w
-		var b0 := b - sb * half_w
-		var b1 := b + sb * half_w
-		_tri(st, a0, a1, b1)
-		_tri(st, a0, b1, b0)
+func _add_mesh(parent: Node3D, mesh: Mesh, mat: Material) -> void:
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = mesh
+	mi.material_override = mat
+	parent.add_child(mi)
+
+
+func _array_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, indices: PackedInt32Array) -> ArrayMesh:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = verts
+	a[Mesh.ARRAY_NORMAL] = normals
+	a[Mesh.ARRAY_COLOR] = colors
+	a[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return mesh
+
+
+func _flat_mesh(verts: PackedVector3Array) -> ArrayMesh:
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	normals.fill(Vector3.UP)
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = verts
+	a[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return mesh
+
+
+func _build_far() -> void:
+	var n := int(WorldData.HALF * 2.0 / FAR_CELL) + 1
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for j in n:
+		for i in n:
+			var x := -WorldData.HALF + i * FAR_CELL
+			var z := -WorldData.HALF + j * FAR_CELL
+			var y := data.natural_height(x, z)
+			var dx := data.natural_height(x - 50.0, z) - data.natural_height(x + 50.0, z)
+			var dz := data.natural_height(x, z - 50.0) - data.natural_height(x, z + 50.0)
+			var normal := Vector3(dx, 100.0, dz).normalized()
+			verts.append(Vector3(x, y - 3.0, z))
+			normals.append(normal)
+			colors.append(data.ground_color(x, z, y, 1.0 - normal.y))
+	for j in n - 1:
+		for i in n - 1:
+			var a := j * n + i
+			for k in [a, a + 1, a + n + 1, a, a + n + 1, a + n]:
+				indices.append(k)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _array_mesh(verts, normals, colors, indices)
+	mi.material_override = _far_material
 	add_child(mi)
 
 
-func _side(pts: PackedVector3Array, i: int) -> Vector3:
-	var n := pts.size()
-	var t := pts[(i + 1) % n] - pts[(i - 1 + n) % n]
-	t.y = 0.0
-	t = t.normalized()
-	return Vector3(-t.z, 0.0, t.x)
-
-
-func _build_props() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
-
-	# Trees: one MultiMesh draw call for the whole forest.
-	var tree_spots: Array[Vector3] = []
-	tree_spots.append_array(_scatter(rng, 120, 0.0, 0.7, 260.0))
-	tree_spots.append_array(_scatter(rng, 320, 1.25, 4.0, 380.0))
-	_build_trees(tree_spots, rng)
-
-	# A few buildings with collision, placed well outside the road.
-	var building_spots := _scatter(rng, 26, 1.35, 3.5, 420.0)
-	for i in building_spots.size():
-		var p := building_spots[i]
-		var sz := Vector3(rng.randf_range(8.0, 18.0), rng.randf_range(8.0, 32.0), rng.randf_range(8.0, 16.0))
-		var body := StaticBody3D.new()
-		body.position = Vector3(p.x, height_at(p.x, p.z) + sz.y * 0.5, p.z)
-		body.rotation.y = rng.randf_range(0.0, TAU)
-		var box := BoxMesh.new()
-		box.size = sz
-		var mi := MeshInstance3D.new()
-		mi.mesh = box
-		mi.material_override = _material(
-			Color.from_hsv(0.08, rng.randf_range(0.0, 0.25), rng.randf_range(0.5, 0.85)), 0.0, 0.8)
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = sz
-		cs.shape = bs
-		body.add_child(mi)
-		body.add_child(cs)
-		add_child(body)
-
-
-func _scatter(rng: RandomNumberGenerator, count: int, min_norm: float, max_norm: float, extent: float) -> Array[Vector3]:
-	var out: Array[Vector3] = []
-	var guard := 0
-	while out.size() < count and guard < count * 30:
-		guard += 1
-		var p := Vector3(rng.randf_range(-extent, extent), 0.0, rng.randf_range(-extent, extent))
-		var d := Vector2(p.x / RX, p.z / RZ).length()
-		if d >= min_norm and d <= max_norm:
-			out.append(p)
-	return out
-
-
-func _build_trees(spots: Array[Vector3], rng: RandomNumberGenerator) -> void:
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 1.6
-	cone.height = 6.0
-	cone.radial_segments = 6
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = cone
-	mm.instance_count = spots.size()
-	for i in spots.size():
-		var p := spots[i]
-		var s := rng.randf_range(0.7, 1.3)
-		var xf := Transform3D(Basis.from_scale(Vector3(s, s, s)),
-			Vector3(p.x, height_at(p.x, p.z) + 3.0 * s, p.z))
-		mm.set_instance_transform(i, xf)
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = tree_material
-	add_child(mmi)
-
-
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	for p in [a, b, c]:
-		st.set_normal(Vector3.UP)
-		st.add_vertex(p)
-
-
-func _material(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.metallic = metallic
-	m.roughness = roughness
-	return m
+func _build_water() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * WorldData.LAKE_RADIUS * 2.8
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.12, 0.32, 0.45)
+	mat.roughness = 0.08
+	mat.metallic = 0.3
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	mi.material_override = mat
+	mi.position = Vector3(WorldData.LAKE_CENTER.x, WorldData.WATER_Y, WorldData.LAKE_CENTER.y)
+	add_child(mi)

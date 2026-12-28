@@ -29,26 +29,28 @@ func _ready() -> void:
 	world = WorldBuilder.new()
 	add_child(world)
 	world.build()
+	world.update(Vector3(2.5, 0.0, 100.0))
 
 	var car := Car.new()
-	car.position = Vector3(0.0, 1.5, WorldBuilder.RZ)
-	car.rotation.y = PI * 0.5
+	car.position = Vector3(2.5, 0.9, 100.0)    # right-hand lane, heading north
 	add_child(car)
 	vehicles.append(car)
 
 	var bike := Motorcycle.new()
-	bike.position = Vector3(-WorldBuilder.RX, 0.05, 0.0)
+	bike.position = Vector3(2.5, 0.1, 108.0)
 	add_child(bike)
 	vehicles.append(bike)
 
 	camera = CameraRig.new()
-	camera.far = 900.0
+	camera.near = 0.2
+	camera.far = 1800.0
+	camera.ground = world.height_at
 	add_child(camera)
 	camera.current = true
 
 	weather = WeatherSystem.new()
 	add_child(weather)
-	weather.setup(env, world.ground_material, world.road_material, camera)
+	weather.setup(env, world, world.road_material, camera)
 
 	day_night = DayNightCycle.new()
 	add_child(day_night)
@@ -62,7 +64,8 @@ func _ready() -> void:
 	layer.add_child(hud)
 	hud.tapped.connect(_on_tap)
 
-	_switch_vehicle(0)
+	_park(vehicles[1])
+	_activate(0)
 
 
 func _process(_delta: float) -> void:
@@ -74,7 +77,12 @@ func _process(_delta: float) -> void:
 		v.display_name,
 		weather.kind_name(),
 		day_night.clock_text(),
-		"1st person" if camera.first_person else "3rd person")
+		"1st person" if camera.first_person else "3rd person",
+		world.data.region(v.global_position.x, v.global_position.z))
+	# Safety net: put a vehicle back if it ever ends up under the ground.
+	var ground := world.height_at(v.global_position.x, v.global_position.z)
+	if v.global_position.y < ground - 4.0:
+		v.global_position.y = ground + 1.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -99,14 +107,40 @@ func _on_night_changed(_is_night: bool) -> void:
 	_refresh_lights()
 
 
+## Swaps vehicles where you are, so the other one is never left kilometres away.
 func _switch_vehicle(index: int) -> void:
+	var old = vehicles[active]
+	var next = vehicles[index]
+	var forward: Vector3 = -old.global_transform.basis.z
+	var yaw := atan2(-forward.x, -forward.z)
+	var pos: Vector3 = old.global_position
+	pos.y = world.height_at(pos.x, pos.z) + (0.9 if next is Car else 0.15)
+	_park(old)
+	next.process_mode = Node.PROCESS_MODE_INHERIT
+	next.visible = true
+	next.global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
+	if next is Car:
+		next.linear_velocity = Vector3.ZERO
+		next.angular_velocity = Vector3.ZERO
+	_activate(index)
+
+
+func _park(v: Node3D) -> void:
+	v.set_controlled(false)
+	v.set_headlights(false)
+	v.visible = false
+	v.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+func _activate(index: int) -> void:
 	active = index
-	for i in vehicles.size():
-		vehicles[i].set_controlled(i == active)
 	var v = vehicles[active]
+	v.set_controlled(true)
 	camera.fp_anchor = v.fp_marker
 	camera.tp_anchor = v.tp_marker
 	camera.look_node = v
+	world.focus = v
+	camera.snap()
 	_refresh_lights()
 
 

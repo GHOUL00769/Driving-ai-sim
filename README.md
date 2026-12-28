@@ -19,8 +19,8 @@ failed; open the run log to see the error.
 
 - Cars (rear-wheel drive, front steering, handbrake, speed limiter) and motorcycles
   (speed-dependent steering, body lean).
-- Free-roam world: a ring road with centre and edge lines, roadside trees, buildings with
-  collision, and rolling hills in the distance.
+- Free-roam world: about 8 km across with a city, four villages, farmland, forest, a lake and a
+  mountain pass, joined by roads. Terrain streams in as 200 m chunks.
 - Weather: sunny, rain, snow and fog. Rain and snow are GPU particles, fog density changes,
   the ground tint changes, and road grip changes when it rains.
 - Day/night cycle: the sun moves across the sky, the sky and ambient light change, and
@@ -51,7 +51,10 @@ export_presets.cfg       Android export preset named "Android"
 scenes/Main.tscn         Root scene; scripts/main.gd builds everything else
 scripts/
   main.gd                Bootstraps the world, input map, vehicle switching
-  world_builder.gd       Terrain, ring road, trees, buildings
+  world_data.gd          Road network, terrain height, regions
+  chunk_builder.gd       Per-chunk terrain, roads and scenery (threaded)
+  scenery.gd             Shared trees, buildings and props
+  world_builder.gd       Chunk streaming, horizon mesh, lake
   car.gd                 VehicleBody3D car
   motorcycle.gd          CharacterBody3D motorcycle
   camera_rig.gd          First/third-person camera
@@ -84,9 +87,8 @@ The package id is `com.example.drivingsim`. Change `package/unique_name` in
 - **Realism is limited by low-end targets.** The Compatibility renderer does not offer
   screen-space reflections, real-time global illumination or high-quality shadows. The look
   is stylised-realistic rather than photoreal.
-- **The map is one ring road.** Intersections, traffic, pedestrians and AI drivers are not
-  implemented yet.
-- **Trees have no collision**, so you can drive through them.
+- Traffic, pedestrians and AI drivers are not implemented yet.
+- Only trees close to roads have collision.
 - **ARM phones only** (`armeabi-v7a` and `arm64-v8a`).
 - **Debug build only.** A Play Store release needs a release keystore (see below).
 

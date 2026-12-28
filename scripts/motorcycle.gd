@@ -24,6 +24,7 @@ var _headlight: SpotLight3D
 
 
 func _ready() -> void:
+	floor_snap_length = 0.6   # stay on the road over crests
 	var col := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.35

@@ -37,9 +37,9 @@ func _ready() -> void:
 	queue_redraw()
 
 
-func update_info(kmh: float, vehicle: String, weather_name: String, clock: String, cam: String) -> void:
-	_info.text = "%s  |  %d km/h\n%s  |  %s  |  %s\nKeys: WASD/arrows, Space handbrake, C camera, R weather, T time, V vehicle" % [
-		vehicle, roundi(kmh), weather_name, clock, cam]
+func update_info(kmh: float, vehicle: String, weather_name: String, clock: String, cam: String, place: String) -> void:
+	_info.text = "%s  |  %d km/h  |  %s\n%s  |  %s  |  %s\nKeys: WASD/arrows, Space handbrake, C camera, R weather, T time, V vehicle" % [
+		vehicle, roundi(kmh), place, weather_name, clock, cam]
 
 
 func _input(event: InputEvent) -> void:

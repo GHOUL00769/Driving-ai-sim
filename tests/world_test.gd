@@ -1,0 +1,166 @@
+extends SceneTree
+## World checks: road network, streaming limits, and a long automated drive on
+## the real terrain using the same input actions as the touch buttons.
+
+const ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
+
+var _failures := 0
+var _world: WorldBuilder
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	for a in ACTIONS:
+		InputMap.add_action(a)
+	_world = WorldBuilder.new()
+	root.add_child(_world)
+	var t := Time.get_ticks_msec()
+	_world.build()
+	print("INFO world data and horizon built in %d ms" % (Time.get_ticks_msec() - t))
+	_check_roads()
+	t = Time.get_ticks_msec()
+	for i in 10:
+		ChunkBuilder.generate(_world.data, Vector2i(-12 + i, 3))
+	print("INFO average chunk generation %d ms on this server" % ((Time.get_ticks_msec() - t) / 10))
+	# West road, western climb, mountain pass, east hills road, east highway back.
+	await _drive("car", _route([[4, false], [5, false], [6, false], [8, false], [0, true]]), 17.0)
+	await _drive("motorcycle", _route([[2, false], [3, false]]), 20.0)
+	print("RESULT failures=%d" % _failures)
+	quit(1 if _failures > 0 else 0)
+
+
+func _check(label: String, ok: bool, detail: String) -> void:
+	if not ok:
+		_failures += 1
+	print("%s [world] %s (%s)" % ["PASS" if ok else "FAIL", label, detail])
+
+
+func _check_roads() -> void:
+	var data := _world.data
+	var total := 0.0
+	var worst_grade := 0.0
+	var worst_gap := 0.0
+	var gap_at := Vector3.ZERO
+	for r in data.points.size():
+		var pts: PackedVector3Array = data.points[r]
+		for i in pts.size() - 1:
+			var run := Vector2(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z).length()
+			total += run
+			if run > 2.0:
+				worst_grade = maxf(worst_grade, absf(pts[i + 1].y - pts[i].y) / run)
+			# Ground must sit at road level across the whole width.
+			var side := Vector3(-(pts[i + 1].z - pts[i].z), 0, pts[i + 1].x - pts[i].x).normalized()
+			for off in [-3.5, 0.0, 3.5]:
+				var p: Vector3 = pts[i] + side * off
+				var gap := absf(data.height_at(p.x, p.z) - pts[i].y)
+				if gap > worst_gap:
+					worst_gap = gap
+					gap_at = p
+	_check("road length", total > 20000.0, "%.1f km" % (total / 1000.0))
+	_check("road gradient drivable", worst_grade < 0.15, "steepest %.1f%%" % (worst_grade * 100.0))
+	_check("ground matches road surface", worst_gap < 0.6, "worst %.2f m at %s" % [worst_gap, gap_at])
+
+	# Every road must be reachable from every other.
+	var seen := {0: true}
+	var frontier := [0]
+	while not frontier.is_empty():
+		var a: int = frontier.pop_back()
+		for b in data.points.size():
+			if seen.has(b):
+				continue
+			for p in data.points[a]:
+				if _near(data.points[b], p):
+					seen[b] = true
+					frontier.append(b)
+					break
+	_check("roads all connected", seen.size() == data.points.size(), "%d of %d" % [seen.size(), data.points.size()])
+
+
+func _near(pts: PackedVector3Array, p: Vector3) -> bool:
+	for q in pts:
+		if q.distance_squared_to(p) < 4.0:
+			return true
+	return false
+
+
+func _route(parts: Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for part in parts:
+		var pts: PackedVector3Array = _world.data.points[part[0]].duplicate()
+		if part[1]:
+			pts.reverse()
+		out.append_array(pts)
+	return out
+
+
+func _drive(kind: String, route: PackedVector3Array, target: float) -> void:
+	var v: Node3D = Car.new() if kind == "car" else Motorcycle.new()
+	var start := route[1]
+	var dir := (route[3] - start).normalized()
+	v.position = start + Vector3.UP * (0.9 if kind == "car" else 0.15)
+	v.rotation.y = atan2(-dir.x, -dir.z)
+	_world.focus = v
+	_world.update(v.position)
+	root.add_child(v)
+	v.set_controlled(true)
+	var index := 1
+	var frames := 0
+	var stuck := 0
+	var travelled := 0.0
+	var last := v.position
+	var max_chunks := 0
+	var mem_early := 0
+	var mem_late := 0
+	var problem := ""
+	while index < route.size() - 3 and problem == "":
+		await physics_frame
+		frames += 1
+		var pos := v.global_position
+		travelled += pos.distance_to(last)
+		last = pos
+		while index < route.size() - 2 and _flat(pos, route[index]) > _flat(pos, route[index + 1]) - 0.01:
+			index += 1
+		var aim := route[mini(index + 2, route.size() - 1)]
+		var to := v.global_transform.affine_inverse() * aim
+		var turn := clampf(atan2(-to.x, -to.z) * 2.5, -1.0, 1.0)     # positive = left
+		var speed: float = (v.linear_velocity if v is VehicleBody3D else v.velocity).length()
+		var goal := target * (1.0 - 0.55 * minf(absf(turn), 1.0))
+		_set("steer_left", maxf(turn, 0.0))
+		_set("steer_right", maxf(-turn, 0.0))
+		_set("throttle", 1.0 if speed < goal else 0.0)
+		_set("brake", 0.6 if speed > goal + 4.0 else 0.0)
+		stuck = stuck + 1 if speed < 1.0 else 0
+		max_chunks = maxi(max_chunks, _world.chunks.size())
+		if frames == 60 * 60:
+			mem_early = OS.get_static_memory_usage()
+		if frames % 600 == 0:
+			mem_late = OS.get_static_memory_usage()
+		if _flat(pos, route[index]) > 25.0:
+			problem = "left the road at %s" % pos
+		elif pos.y < _world.height_at(pos.x, pos.z) - 2.0:
+			problem = "fell through the ground at %s" % pos
+		elif stuck > 360:
+			problem = "stuck at %s" % pos
+		elif frames > 60 * 1800:
+			problem = "timed out at %s" % pos
+	_check("%s drives the route" % kind, problem == "",
+		"%.1f km in %.1f min game time %s" % [travelled / 1000.0, frames / 3600.0, problem])
+	_check("%s streaming stays bounded" % kind, max_chunks <= 49, "at most %d chunks loaded" % max_chunks)
+	print("INFO memory after 1 min %.0f MB, near end %.0f MB" % [mem_early / 1048576.0, mem_late / 1048576.0])
+	for a in ACTIONS:
+		Input.action_release(a)
+	v.free()
+
+
+func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _set(action: String, strength: float) -> void:
+	if strength > 0.01:
+		Input.action_press(action, strength)
+	else:
+		Input.action_release(action)

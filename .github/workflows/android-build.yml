@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       GODOT_VERSION: "4.3"
       GODOT_RELEASE: "4.3-stable"
@@ -122,6 +122,24 @@ jobs:
             --script res://tests/controls_test.gd 2>&1 | tee /tmp/controls.log
           code=${PIPESTATUS[0]}
           grep -q "RESULT failures=0" /tmp/controls.log && [ "$code" = 0 ] && ! grep -q "SCRIPT ERROR" /tmp/controls.log
+
+      - name: World tests (roads, streaming, long test drive)
+        timeout-minutes: 8
+        run: |
+          set -uo pipefail
+          timeout 450 "$HOME/godot/godot" --headless --fixed-fps 60 --path . \
+            --script res://tests/world_test.gd 2>&1 | tee /tmp/world.log
+          code=${PIPESTATUS[0]}
+          grep -q "RESULT failures=0" /tmp/world.log && [ "$code" = 0 ] && ! grep -q "SCRIPT ERROR" /tmp/world.log
+
+      - name: Screenshots (software rendering)
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
+          timeout 280 xvfb-run -a -s "-screen 0 1280x720x24" "$HOME/godot/godot" --path . \
+            --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
+            --resolution 1280x720 --script res://tests/screenshots.gd
 
       - name: Import project and export debug APK
         run: |
