@@ -13,6 +13,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 uniform float snow = 0.0;
 uniform float dim = 1.0;
+uniform float night = 0.0;
 uniform vec2 hole_min = vec2(0.0);
 uniform vec2 hole_max = vec2(0.0);
 uniform sampler2D detail : repeat_enable, filter_linear_mipmap;
@@ -24,6 +25,7 @@ void fragment() {
 	c *= 0.62 + 0.5 * texture(detail, world_pos.xz / 23.0).r + 0.26 * texture(detail, world_pos.xz / 3.7).r;
 	ALBEDO = pow(c, vec3(2.2));
 	ROUGHNESS = 0.95;
+	EMISSION = (ALBEDO * 0.16 + vec3(0.001, 0.0015, 0.004)) * night;
 }
 """
 
@@ -105,6 +107,8 @@ func set_wet(wet: float) -> void:
 ## Called by the day/night cycle: lit windows, lamp pools and wet sky colour.
 func set_lighting(sky_light: Color, night: float) -> void:
 	_night = night
+	for m in [road_material, ground_material, _far_material]:
+		m.set_shader_parameter("night", night)
 	road_material.set_shader_parameter("sky_light", Vector3(sky_light.r, sky_light.g, sky_light.b))
 	for kind in ["solid", "window"]:
 		_scenery.materials[kind].set_shader_parameter("night", night)
@@ -112,8 +116,8 @@ func set_lighting(sky_light: Color, night: float) -> void:
 
 
 func _update_glow() -> void:
-	glow_material.set_shader_parameter("strength", 0.55 * _night)
-	streak_material.set_shader_parameter("strength", 0.6 * _night * _wet)
+	glow_material.set_shader_parameter("strength", 1.0 * _night)
+	streak_material.set_shader_parameter("strength", 0.9 * _night * _wet)
 	for node in chunks.values():
 		_show_glow(node)
 

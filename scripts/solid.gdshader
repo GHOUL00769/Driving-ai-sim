@@ -10,5 +10,5 @@ void fragment() {
 	vec3 c = mix(COLOR.rgb, vec3(0.92, 0.94, 0.98), snow * smoothstep(0.25, 0.7, up));
 	ALBEDO = pow(c, vec3(2.2));
 	ROUGHNESS = 0.9;
-	EMISSION = COLOR.a < 0.9 ? vec3(1.0, 0.72, 0.34) * night * (0.7 + COLOR.g * 0.6) : vec3(0.0);
+	EMISSION = COLOR.a < 0.9 ? vec3(1.0, 0.72, 0.34) * night * (0.7 + COLOR.g * 0.6) : ALBEDO * night * 0.12;
 }

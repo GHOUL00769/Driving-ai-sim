@@ -107,7 +107,7 @@ static func headlight_beam(size: Vector2) -> MeshInstance3D:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://scripts/glow.gdshader")
 	m.set_shader_parameter("color", Color(1.0, 0.93, 0.75))
-	m.set_shader_parameter("strength", 0.3)
+	m.set_shader_parameter("strength", 0.8)
 	m.set_shader_parameter("cone", 1.0)
 	var plane := PlaneMesh.new()
 	plane.size = size

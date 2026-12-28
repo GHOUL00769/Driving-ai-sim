@@ -260,15 +260,16 @@ static func _roadside(data: WorldData, lo: Vector2, out: Dictionary) -> void:
 			var side := _side(pts, i)
 			var along := pts[i + 1] - p
 			var town := region != "Countryside" and region != "Mountains" and region != "Forest" and region != "Lake"
-			if town and i % 4 == 2:
-				var q := p + side * (half + 1.2)
+			if town and i % 3 == 1:
+				var flip := 1.0 if (i / 3) % 2 == 0 else -1.0
+				var q := p + side * (half + 1.2) * flip
 				if float(data.road_info(q.x, q.z).dist) > half + 0.8:
-					_put(out, "lamp", Transform3D(Basis(Vector3.UP, atan2(side.z, -side.x)), q))
+					_put(out, "lamp", Transform3D(Basis(Vector3.UP, atan2(side.z * flip, -side.x * flip)), q))
 					out.boxes.append([Vector3(0.3, 6, 0.3), Transform3D(Basis(), q + Vector3.UP * 3.0)])
 					var forward := along.normalized()
-					var centre := p + side * (half - 2.2) + Vector3.UP * (ROAD_LIFT + 0.08)
-					_glow(out, "glow", centre, forward, 5.5, 5.5)
-					_glow(out, "streak", centre - side * 0.8 + Vector3.UP * 0.02, forward, 1.1, 9.0)
+					var centre := p + side * (half - 2.6) * flip + Vector3.UP * (ROAD_LIFT + 0.08)
+					_glow(out, "glow", centre, forward, 8.0, 9.0)
+					_glow(out, "streak", centre - side * 0.8 * flip + Vector3.UP * 0.02, forward, 1.2, 12.0)
 			elif region == "Mountains" or region == "Forest" or region == "Lake":
 				var yaw := atan2(along.x, along.z)
 				for s in PackedFloat32Array([1.0, -1.0]):

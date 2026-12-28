@@ -11,7 +11,7 @@ const DAY_HORIZON := Color(0.72, 0.82, 0.92)
 const NIGHT_TOP := Color(0.01, 0.02, 0.06)
 const NIGHT_HORIZON := Color(0.05, 0.06, 0.1)
 const DAY_AMBIENT := Color(0.55, 0.6, 0.66)
-const NIGHT_AMBIENT := Color(0.22, 0.27, 0.42)
+const NIGHT_AMBIENT := Color(0.34, 0.41, 0.62)
 const TIMES := [6.5, 10.0, 14.0, 17.6, 22.0]    # dawn, morning, day, sunset, night
 const OVERCAST := Color(0.5, 0.52, 0.55)
 
