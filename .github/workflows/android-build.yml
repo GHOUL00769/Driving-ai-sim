@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'stage-*']
   pull_request:
   workflow_dispatch:
 
@@ -113,6 +113,15 @@ jobs:
           code=${PIPESTATUS[0]}
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" /tmp/smoke.log; then exit 1; fi
           exit $code
+
+      - name: Driving control tests (car and motorcycle)
+        timeout-minutes: 5
+        run: |
+          set -uo pipefail
+          timeout 200 "$HOME/godot/godot" --headless --fixed-fps 60 --path . \
+            --script res://tests/controls_test.gd 2>&1 | tee /tmp/controls.log
+          code=${PIPESTATUS[0]}
+          grep -q "RESULT failures=0" /tmp/controls.log && [ "$code" = 0 ] && ! grep -q "SCRIPT ERROR" /tmp/controls.log
 
       - name: Import project and export debug APK
         run: |
