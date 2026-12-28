@@ -4,6 +4,16 @@ extends RefCounted
 
 var materials := {}
 var meshes := {}
+var shapes := {}       # kind -> Shape, raw arrays merged into chunk meshes
+
+
+class Shape:
+	extends RefCounted
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
 
 
 func _init() -> void:
@@ -20,8 +30,8 @@ func _init() -> void:
 	var trunk := Color(0.32, 0.23, 0.15)
 	meshes.pine = _combine([
 		[_cyl(0.22, 0.28, 2.0, 5), Vector3(0, 1.0, 0), trunk],
-		[_cyl(0.0, 2.1, 3.6, 7), Vector3(0, 3.4, 0), Color(0.10, 0.30, 0.16)],
-		[_cyl(0.0, 1.5, 3.0, 7), Vector3(0, 5.3, 0), Color(0.13, 0.36, 0.19)]])
+		[_cyl(0.0, 2.1, 3.6, 6), Vector3(0, 3.4, 0), Color(0.10, 0.30, 0.16)],
+		[_cyl(0.0, 1.5, 3.0, 6), Vector3(0, 5.3, 0), Color(0.13, 0.36, 0.19)]])
 	meshes.oak = _combine([
 		[_cyl(0.25, 0.34, 2.6, 5), Vector3(0, 1.3, 0), trunk],
 		[_ball(2.3, 3.4), Vector3(0, 4.0, 0), Color(0.22, 0.43, 0.14)],
@@ -50,6 +60,24 @@ func _init() -> void:
 	var tints := [Color(0.86, 0.72, 0.60), Color(0.72, 0.76, 0.80), Color(0.60, 0.70, 0.82)]
 	for i in 3:
 		meshes["tower%d" % i] = _building(sizes[i], tints[i])
+	for kind in meshes:
+		shapes[kind] = _shape(meshes[kind])
+
+
+func _shape(mesh: ArrayMesh) -> Shape:
+	var a := mesh.surface_get_arrays(0)
+	var s := Shape.new()
+	s.verts = a[Mesh.ARRAY_VERTEX]
+	s.normals = a[Mesh.ARRAY_NORMAL]
+	s.colors = a[Mesh.ARRAY_COLOR]
+	if a[Mesh.ARRAY_TEX_UV] != null:
+		s.uvs = a[Mesh.ARRAY_TEX_UV]
+	if a[Mesh.ARRAY_INDEX] != null:
+		s.indices = a[Mesh.ARRAY_INDEX]
+	if s.indices.is_empty():
+		for i in s.verts.size():
+			s.indices.append(i)
+	return s
 
 
 func _window_texture() -> ImageTexture:
@@ -75,8 +103,8 @@ func _ball(radius: float, height: float) -> SphereMesh:
 	var m := SphereMesh.new()
 	m.radius = radius
 	m.height = height
-	m.radial_segments = 7
-	m.rings = 3
+	m.radial_segments = 6
+	m.rings = 2
 	return m
 
 

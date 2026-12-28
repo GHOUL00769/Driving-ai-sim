@@ -69,6 +69,11 @@ func _process(delta: float) -> void:
 	_ambience.intensity = lerpf(_ambience.intensity, AMBIENCE[kind], k)
 
 
+func set_particle_ratio(ratio: float) -> void:
+	_rain.amount = int(600 * ratio)
+	_snow.amount = int(400 * ratio)
+
+
 func cycle() -> void:
 	kind = (kind + 1) % KIND_NAMES.size()
 	_rain.emitting = kind == Kind.RAIN

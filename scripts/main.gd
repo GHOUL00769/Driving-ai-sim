@@ -11,6 +11,8 @@ var camera: CameraRig
 var hud: HUD
 var vehicles: Array = []
 var active := 0
+var quality := 0
+var _hud_wait := 0.0
 
 
 func _ready() -> void:
@@ -66,12 +68,21 @@ func _ready() -> void:
 
 	_park(vehicles[1])
 	_activate(0)
+	_apply_quality(GraphicsSettings.load_level())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	day_night.weather_mult = weather.light_multiplier()
 	day_night.weather_darkness = weather.darkness()
 	var v = vehicles[active]
+	# Safety net: put a vehicle back if it ever ends up under the ground.
+	var ground := world.height_at(v.global_position.x, v.global_position.z)
+	if v.global_position.y < ground - 4.0:
+		v.global_position.y = ground + 1.0
+	_hud_wait -= delta
+	if _hud_wait > 0.0:
+		return
+	_hud_wait = 0.2
 	hud.update_info(
 		v.get_speed_kmh(),
 		v.display_name,
@@ -79,10 +90,6 @@ func _process(_delta: float) -> void:
 		day_night.clock_text(),
 		"1st person" if camera.first_person else "3rd person",
 		world.data.region(v.global_position.x, v.global_position.z))
-	# Safety net: put a vehicle back if it ever ends up under the ground.
-	var ground := world.height_at(v.global_position.x, v.global_position.z)
-	if v.global_position.y < ground - 4.0:
-		v.global_position.y = ground + 1.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -99,8 +106,23 @@ func _on_tap(action: String) -> void:
 			weather.cycle()
 		"time_skip":
 			day_night.hour = fposmod(day_night.hour + 3.0, 24.0)
+			day_night.refresh()
+		"quality_cycle":
+			_apply_quality((quality + 1) % 3)
+			GraphicsSettings.save_level(quality)
 		"switch_vehicle":
 			_switch_vehicle((active + 1) % vehicles.size())
+
+
+func _apply_quality(level: int) -> void:
+	quality = level
+	get_viewport().scaling_3d_scale = GraphicsSettings.SCALE[level]
+	world.set_detail_range(GraphicsSettings.DETAIL_RANGE[level])
+	weather.set_particle_ratio(GraphicsSettings.PARTICLES[level])
+	vehicles[0].set_headlight_count(GraphicsSettings.HEADLIGHTS[level])
+	camera.far = GraphicsSettings.VIEW[level]
+	hud.quality_name = GraphicsSettings.NAMES[level]
+	_refresh_lights()
 
 
 func _on_night_changed(_is_night: bool) -> void:
@@ -159,6 +181,7 @@ func _setup_input_map() -> void:
 	_bind("weather_cycle", [KEY_R])
 	_bind("time_skip", [KEY_T])
 	_bind("switch_vehicle", [KEY_V])
+	_bind("quality_cycle", [KEY_G])
 
 
 func _bind(action: String, keys: Array) -> void:

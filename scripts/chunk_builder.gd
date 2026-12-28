@@ -9,12 +9,56 @@ const ROAD_LIFT := 0.08
 const COLLIDE_TREE_DIST := 22.0
 
 
-static func generate(data: WorldData, c: Vector2i) -> Dictionary:
+const DETAIL := ["bush", "rock", "hay", "fence"]
+
+
+static func generate(data: WorldData, c: Vector2i, shapes: Dictionary) -> Dictionary:
 	var out := {"coord": c, "instances": {}, "boxes": []}
 	_terrain(data, c, out)
 	_roads(data, c, out)
 	_scenery(data, c, out)
+	var origin := Vector3((c.x + 0.5) * SIZE, 0.0, (c.y + 0.5) * SIZE)
+	out.origin = origin
+	var groups := {"props": [], "detail": [], "buildings": []}
+	for kind in out.instances:
+		var group := "buildings" if kind.begins_with("tower") else ("detail" if DETAIL.has(kind) else "props")
+		groups[group].append(kind)
+	for group in groups:
+		if not groups[group].is_empty():
+			out[group] = _merge(out.instances, groups[group], shapes, origin)
 	return out
+
+
+## Bakes every instance of the given kinds into one mesh (one draw call).
+static func _merge(instances: Dictionary, kinds: Array, shapes: Dictionary, origin: Vector3) -> Array:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for kind in kinds:
+		var shape: Scenery.Shape = shapes[kind]
+		for item in instances[kind]:
+			var xf: Transform3D = item
+			xf.origin -= origin
+			var base := verts.size()
+			verts.append_array(xf * shape.verts)
+			normals.append_array(Transform3D(xf.basis.orthonormalized(), Vector3.ZERO) * shape.normals)
+			colors.append_array(shape.colors)
+			uvs.append_array(shape.uvs)
+			var at := indices.size()
+			indices.resize(at + shape.indices.size())
+			for i in shape.indices.size():
+				indices[at + i] = base + shape.indices[i]
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = verts
+	a[Mesh.ARRAY_NORMAL] = normals
+	a[Mesh.ARRAY_COLOR] = colors
+	if uvs.size() == verts.size():
+		a[Mesh.ARRAY_TEX_UV] = uvs
+	a[Mesh.ARRAY_INDEX] = indices
+	return a
 
 
 static func _terrain(data: WorldData, c: Vector2i, out: Dictionary) -> void:
@@ -53,7 +97,9 @@ static func _terrain(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 
 static func _roads(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 	var road := PackedVector3Array()
-	var lines := PackedVector3Array()
+	var colors := PackedColorArray()
+	var asphalt := Color(0.14, 0.14, 0.155)
+	var paint := Color(0.93, 0.92, 0.82)
 	var lo := Vector2(c) * SIZE
 	for r in data.points.size():
 		var pts: PackedVector3Array = data.points[r]
@@ -66,14 +112,19 @@ static func _roads(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 			var sb := _side(pts, i + 1)
 			var lift := Vector3(0, ROAD_LIFT, 0)
 			_quad(road, pts[i] + lift, pts[i + 1] + lift, sa, sb, 0.0, half)
+			var surface := road.size()
 			lift.y += 0.025
 			for off in PackedFloat32Array([half - 0.4, -(half - 0.4)]):
-				_quad(lines, pts[i] + lift, pts[i + 1] + lift, sa, sb, off, 0.11)
+				_quad(road, pts[i] + lift, pts[i + 1] + lift, sa, sb, off, 0.11)
 			var a := pts[i].lerp(pts[i + 1], 0.2) + lift
 			var b := pts[i].lerp(pts[i + 1], 0.7) + lift
-			_quad(lines, a, b, sa, sb, 0.0, 0.11)
+			_quad(road, a, b, sa, sb, 0.0, 0.11)
+			while colors.size() < surface:
+				colors.append(asphalt)
+			while colors.size() < road.size():
+				colors.append(paint)
 	out.road = road
-	out.lines = lines
+	out.road_colors = colors
 
 
 static func _side(pts: PackedVector3Array, i: int) -> Vector3:

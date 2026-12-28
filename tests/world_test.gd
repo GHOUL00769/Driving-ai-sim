@@ -23,7 +23,7 @@ func _run() -> void:
 	_check_roads()
 	t = Time.get_ticks_msec()
 	for i in 10:
-		ChunkBuilder.generate(_world.data, Vector2i(-12 + i, 3))
+		ChunkBuilder.generate(_world.data, Vector2i(-12 + i, 3), _world._scenery.shapes)
 	print("INFO average chunk generation %d ms on this server" % ((Time.get_ticks_msec() - t) / 10))
 	# West road, western climb, mountain pass, east hills road, east highway back.
 	await _drive("car", _route([[4, false], [5, false], [6, false], [8, false], [0, true]]), 17.0)
@@ -67,6 +67,12 @@ func _check_buttons() -> void:
 	var hour: float = game.day_night.hour
 	game._on_tap("time_skip")
 	_check("+3 HRS advances time", absf(fposmod(game.day_night.hour - hour, 24.0) - 3.0) < 0.1, "%.1f" % game.day_night.hour)
+	var levels := []
+	for i in 3:
+		game._on_tap("quality_cycle")
+		levels.append(game.quality)
+		await process_frame
+	_check("GRAPHICS button cycles and returns", levels == [1, 2, 0], str(levels))
 	game._on_tap("camera_toggle")
 	await process_frame
 	await process_frame

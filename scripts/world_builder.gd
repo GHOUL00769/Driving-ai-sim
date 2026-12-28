@@ -5,8 +5,8 @@ extends Node3D
 
 const NEAR := 2              # chunks loaded each way (5 x 5)
 const KEEP := 3              # chunks further than this are freed
+
 const FAR_CELL := 100.0
-const SCENERY_RANGE := 420.0
 
 const TERRAIN_SHADER := """
 shader_type spatial;
@@ -32,7 +32,7 @@ var road_material: StandardMaterial3D
 var chunks := {}              # Vector2i -> Node3D
 
 var _far_material: ShaderMaterial
-var _line_material: StandardMaterial3D
+var detail_range := 140.0
 var _scenery: Scenery
 var _tasks := {}              # Vector2i -> task id
 var _results := {}            # Vector2i -> data, guarded by _mutex
@@ -51,13 +51,10 @@ func build() -> void:
 	_far_material = ShaderMaterial.new()
 	_far_material.shader = shader
 	road_material = StandardMaterial3D.new()
-	road_material.albedo_color = Color(0.14, 0.14, 0.155)
+	road_material.vertex_color_use_as_albedo = true
+	road_material.vertex_color_is_srgb = true
 	road_material.roughness = 0.85
 	road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_line_material = StandardMaterial3D.new()
-	_line_material.albedo_color = Color(0.93, 0.92, 0.82)
-	_line_material.roughness = 0.6
-	_line_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_build_far()
 	_build_water()
 
@@ -68,6 +65,14 @@ func height_at(x: float, z: float) -> float:
 
 static func chunk_of(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / ChunkBuilder.SIZE), floori(p.z / ChunkBuilder.SIZE))
+
+
+func set_detail_range(value: float) -> void:
+	detail_range = value
+	for node in chunks.values():
+		var detail: MeshInstance3D = node.get_node_or_null("detail")
+		if detail != null:
+			detail.visibility_range_end = value
 
 
 ## Weather effects on the ground, for both near and distant terrain.
@@ -106,7 +111,7 @@ func update(pos: Vector3) -> void:
 				if _tasks.has(key):
 					_finish(key)
 				else:
-					_add_chunk(ChunkBuilder.generate(data, key))
+					_add_chunk(ChunkBuilder.generate(data, key, _scenery.shapes))
 
 	# Outer ring: generate in the background, add at most one chunk per frame.
 	for key in _tasks.keys():
@@ -122,7 +127,7 @@ func update(pos: Vector3) -> void:
 
 
 func _generate_task(key: Vector2i) -> void:
-	var result := ChunkBuilder.generate(data, key)
+	var result := ChunkBuilder.generate(data, key, _scenery.shapes)
 	_mutex.lock()
 	_results[key] = result
 	_mutex.unlock()
@@ -166,8 +171,7 @@ func _add_chunk(d: Dictionary) -> void:
 	var t: Array = d.terrain
 	_add_mesh(node, _array_mesh(t[0], t[1], t[2], t[3]), ground_material)
 	if not d.road.is_empty():
-		_add_mesh(node, _flat_mesh(d.road), road_material)
-		_add_mesh(node, _flat_mesh(d.lines), _line_material)
+		_add_mesh(node, _flat_mesh(d.road, d.road_colors), road_material)
 
 	var body := StaticBody3D.new()
 	var ground := ConcavePolygonShape3D.new()
@@ -185,35 +189,27 @@ func _add_chunk(d: Dictionary) -> void:
 		body.add_child(shape)
 	node.add_child(body)
 
-	for kind in d.instances:
-		var list: Array = d.instances[kind]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _scenery.meshes[kind]
-		mm.instance_count = list.size()
-		# Instances are stored relative to the chunk centre for distance fading.
-		var origin := Vector3((d.coord.x + 0.5) * ChunkBuilder.SIZE, 0.0, (d.coord.y + 0.5) * ChunkBuilder.SIZE)
-		origin.y = list[0].origin.y
-		for i in list.size():
-			var xf: Transform3D = list[i]
-			xf.origin -= origin
-			mm.set_instance_transform(i, xf)
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.position = origin
-		if not kind.begins_with("tower") and kind != "house":
-			mmi.visibility_range_end = SCENERY_RANGE
-		node.add_child(mmi)
+	for group in ["props", "detail", "buildings"]:
+		if not d.has(group):
+			continue
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, d[group])
+		var mi := _add_mesh(node, mesh, _scenery.materials["window" if group == "buildings" else "solid"])
+		mi.name = group
+		mi.position = d.origin
+		if group == "detail":
+			mi.visibility_range_end = detail_range
 
 	add_child(node)
 	chunks[d.coord] = node
 
 
-func _add_mesh(parent: Node3D, mesh: Mesh, mat: Material) -> void:
+func _add_mesh(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
 	parent.add_child(mi)
+	return mi
 
 
 func _array_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, indices: PackedInt32Array) -> ArrayMesh:
@@ -228,7 +224,7 @@ func _array_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors:
 	return mesh
 
 
-func _flat_mesh(verts: PackedVector3Array) -> ArrayMesh:
+func _flat_mesh(verts: PackedVector3Array, colors: PackedColorArray) -> ArrayMesh:
 	var normals := PackedVector3Array()
 	normals.resize(verts.size())
 	normals.fill(Vector3.UP)
@@ -236,6 +232,7 @@ func _flat_mesh(verts: PackedVector3Array) -> ArrayMesh:
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = verts
 	a[Mesh.ARRAY_NORMAL] = normals
+	a[Mesh.ARRAY_COLOR] = colors
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	return mesh

@@ -42,6 +42,7 @@ failed; open the run log to see the error.
 | Weather | WEATHER button | R |
 | Skip 3 hours | +3 HRS button | T |
 | Switch vehicle | VEHICLE button | V |
+| Graphics Low / Medium / High | GFX button | G |
 
 ## Project layout
 

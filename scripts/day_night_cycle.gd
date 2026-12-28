@@ -22,6 +22,7 @@ var is_night := false
 var _env: Environment
 var _sun: DirectionalLight3D
 var _sky: ProceduralSkyMaterial
+var _wait := 0.0
 
 
 func setup(env: Environment, sun: DirectionalLight3D) -> void:
@@ -30,7 +31,9 @@ func setup(env: Environment, sun: DirectionalLight3D) -> void:
 	_sky = ProceduralSkyMaterial.new()
 	var sky := Sky.new()
 	sky.sky_material = _sky
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.fog_enabled = true
@@ -41,6 +44,14 @@ func setup(env: Environment, sun: DirectionalLight3D) -> void:
 
 func _process(delta: float) -> void:
 	hour = fposmod(hour + delta * hours_per_second, 24.0)
+	_wait -= delta
+	if _wait <= 0.0:
+		refresh()
+
+
+## Re-lights the scene now. Doing this every frame rebuilds the sky and is slow.
+func refresh() -> void:
+	_wait = 0.25
 	_apply()
 
 
@@ -62,10 +73,13 @@ func _apply() -> void:
 
 	var top := NIGHT_TOP.lerp(DAY_TOP, daylight).lerp(OVERCAST, weather_darkness * 0.6)
 	var horizon := NIGHT_HORIZON.lerp(DAY_HORIZON, daylight).lerp(OVERCAST, weather_darkness * 0.5)
-	_sky.sky_top_color = top
-	_sky.sky_horizon_color = horizon
-	_sky.ground_horizon_color = horizon.darkened(0.3)
-	_sky.ground_bottom_color = horizon.darkened(0.6)
+	var old_top := _sky.sky_top_color
+	var old_horizon := _sky.sky_horizon_color
+	if absf(old_top.r - top.r) + absf(old_top.b - top.b) + absf(old_horizon.r - horizon.r) > 0.01:
+		_sky.sky_top_color = top
+		_sky.sky_horizon_color = horizon
+		_sky.ground_horizon_color = horizon.darkened(0.3)
+		_sky.ground_bottom_color = horizon.darkened(0.6)
 	_env.fog_light_color = horizon
 	_env.ambient_light_color = NIGHT_AMBIENT.lerp(DAY_AMBIENT, daylight)
 	_env.ambient_light_energy = 1.0

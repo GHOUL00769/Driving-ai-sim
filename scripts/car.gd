@@ -18,6 +18,8 @@ var tp_marker: Marker3D
 var engine_sound: EngineSound
 
 var _controlled := false
+var headlight_count := 2
+var _lights_on := false
 var _headlights: Array[SpotLight3D] = []
 var _rear_wheels: Array[VehicleWheel3D] = []
 var _rpm := 0.0
@@ -96,8 +98,16 @@ func set_controlled(on: bool) -> void:
 
 
 func set_headlights(on: bool) -> void:
-	for light in _headlights:
-		light.visible = on
+	_lights_on = on
+	for i in _headlights.size():
+		_headlights[i].visible = on and i < headlight_count
+		# A single light sits in the middle and covers both lamps.
+		_headlights[i].position.x = 0.0 if headlight_count == 1 else (-0.6 if i == 0 else 0.6)
+
+
+func set_headlight_count(count: int) -> void:
+	headlight_count = count
+	set_headlights(_lights_on)
 
 
 func get_speed_kmh() -> float:

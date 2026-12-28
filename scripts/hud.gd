@@ -6,7 +6,7 @@ extends Control
 signal tapped(action: String)
 
 const HOLD_ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
-const TAP_ACTIONS := ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle"]
+const TAP_ACTIONS := ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]
 const BUTTON_LABELS := {
 	"throttle": "GAS",
 	"brake": "BRAKE",
@@ -17,8 +17,13 @@ const BUTTON_LABELS := {
 	"weather_cycle": "WEATHER",
 	"time_skip": "+3 HRS",
 	"switch_vehicle": "VEHICLE",
+	"quality_cycle": "GFX LOW",
 }
 
+var quality_name := "LOW":
+	set(value):
+		quality_name = value
+		queue_redraw()
 var _info: Label
 var _touches: Dictionary = {}
 
@@ -38,7 +43,7 @@ func _ready() -> void:
 
 
 func update_info(kmh: float, vehicle: String, weather_name: String, clock: String, cam: String, place: String) -> void:
-	_info.text = "%s  |  %d km/h  |  %s\n%s  |  %s  |  %s\nKeys: WASD/arrows, Space handbrake, C camera, R weather, T time, V vehicle" % [
+	_info.text = "%d FPS  |  " % Engine.get_frames_per_second() + "%s  |  %d km/h  |  %s\n%s  |  %s  |  %s\nKeys: WASD/arrows, Space handbrake, C camera, R weather, T time, V vehicle" % [
 		vehicle, roundi(kmh), place, weather_name, clock, cam]
 
 
@@ -77,6 +82,7 @@ func _rects() -> Dictionary:
 		"weather_cycle": Rect2(w - 170.0, 90.0, 150.0, 60.0),
 		"time_skip": Rect2(w - 170.0, 160.0, 150.0, 60.0),
 		"switch_vehicle": Rect2(w - 170.0, 230.0, 150.0, 60.0),
+		"quality_cycle": Rect2(w - 330.0, 20.0, 150.0, 60.0),
 	}
 
 
@@ -96,4 +102,4 @@ func _draw() -> void:
 		draw_rect(rect, Color(1.0, 1.0, 1.0, 0.35 if pressed else 0.15), true)
 		draw_rect(rect, Color(1.0, 1.0, 1.0, 0.6), false, 2.0)
 		draw_string(ThemeDB.fallback_font, rect.position + Vector2(0.0, rect.size.y * 0.55),
-			BUTTON_LABELS[action], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 20, Color(1.0, 1.0, 1.0, 0.9))
+			("GFX " + quality_name) if action == "quality_cycle" else BUTTON_LABELS[action], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 20, Color(1.0, 1.0, 1.0, 0.9))

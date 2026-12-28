@@ -46,4 +46,21 @@ func _run() -> void:
 	var snow := root.get_texture().get_image()
 	snow.resize(480, 270, Image.INTERPOLATE_BILINEAR)
 	print("SHOT snow_bike %s" % Marshalls.raw_to_base64(snow.save_jpg_to_buffer(0.6)))
+	# Night, then measure whether lower 3D resolution really renders faster.
+	for i in 4:
+		game._on_tap("time_skip")
+	for i in 120:
+		await process_frame
+	var night := root.get_texture().get_image()
+	night.resize(480, 270, Image.INTERPOLATE_BILINEAR)
+	print("SHOT night %s" % Marshalls.raw_to_base64(night.save_jpg_to_buffer(0.6)))
+	Engine.max_fps = 0
+	for scale in [1.0, 0.6]:
+		root.scaling_3d_scale = scale
+		for i in 10:
+			await process_frame
+		var t := Time.get_ticks_msec()
+		for i in 40:
+			await process_frame
+		print("INFO 3D scale %.1f: %d ms per frame on this server" % [scale, (Time.get_ticks_msec() - t) / 40])
 	quit()
