@@ -46,6 +46,23 @@ func _run() -> void:
 	var snow := root.get_texture().get_image()
 	snow.resize(480, 270, Image.INTERPOLATE_BILINEAR)
 	print("SHOT snow_bike %s" % Marshalls.raw_to_base64(snow.save_jpg_to_buffer(0.6)))
+	# Where do the draw calls come from?
+	var layer: CanvasLayer = game.hud.get_parent()
+	for step in ["all", "no_hud", "no_hud_no_world", "no_hud_no_world_no_vehicle"]:
+		if step == "no_hud":
+			layer.visible = false
+		elif step == "no_hud_no_world":
+			game.world.visible = false
+		elif step == "no_hud_no_world_no_vehicle":
+			game.vehicles[game.active].visible = false
+		for i in 5:
+			await process_frame
+		print("INFO drawcalls %s=%d" % [step, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+	layer.visible = true
+	game.world.visible = true
+	game.vehicles[game.active].visible = true
+	print("INFO chunks loaded=%d" % game.world.chunks.size())
+
 	# Night, then measure whether lower 3D resolution really renders faster.
 	for i in 4:
 		game._on_tap("time_skip")
