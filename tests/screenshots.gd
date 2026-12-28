@@ -62,6 +62,7 @@ func _run() -> void:
 	for i in 90:
 		await process_frame
 	var third := root.get_texture().get_image()
+	third.resize(480, 270, Image.INTERPOLATE_BILINEAR)
 	print("SHOT bike_chase %s" % Marshalls.raw_to_base64(third.save_jpg_to_buffer(0.6)))
 	# Night, then measure whether lower 3D resolution really renders faster.
 	for i in 4:

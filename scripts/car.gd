@@ -160,7 +160,7 @@ func _build_lights_and_markers() -> void:
 		_headlights.append(light)
 
 	fp_marker = Marker3D.new()
-	fp_marker.position = Vector3(-0.38, 0.48, 0.12)
+	fp_marker.position = Vector3(-0.38, 0.52, 0.14)
 	add_child(fp_marker)
 	tp_marker = Marker3D.new()
 	tp_marker.position = Vector3(0.0, 1.35, 5.0)

@@ -181,7 +181,7 @@ func ground_color(x: float, z: float, h: float, slope: float) -> Color:
 		1: c = Color(0.40, 0.52, 0.22)
 		2: c = Color(0.66, 0.58, 0.27)
 		3: c = Color(0.27, 0.42, 0.17)
-		4: c = Color(0.45, 0.35, 0.22)
+		4: c = Color(0.56, 0.46, 0.29)
 	if is_forest(x, z):
 		c = Color(0.18, 0.30, 0.13)
 	if x * x + z * z < CITY_RADIUS * CITY_RADIUS:

@@ -52,7 +52,7 @@ func _build_body(paint: Material) -> void:
 			k.quad(la, lb, mb, ma, PAINT, inside)
 			k.quad(ma, mb, hb, ha, PAINT.lightened(0.06), inside)
 		# The cabin floor region stays open so the interior is visible.
-		if a[0] < -0.9 or a[0] >= 0.95:
+		if not is_equal_approx(a[0], -0.95):
 			k.quad(Vector3(-a[1] + 0.10, a[3], a[0]), Vector3(a[1] - 0.10, a[3], a[0]),
 				Vector3(b[1] - 0.10, b[3], b[0]), Vector3(-b[1] + 0.10, b[3], b[0]), PAINT, inside)
 	for end in [BODY[0], BODY[BODY.size() - 1]]:
@@ -113,6 +113,7 @@ func _build_interior(matte: Material, lamps: Material) -> void:
 		k.box(Vector3(s * 0.42, 0.42, 0.66), Vector3(0.24, 0.16, 0.10), CABIN)
 		k.box(Vector3(s * 0.83, -0.06, 0.10), Vector3(0.06, 0.40, 1.9), CABIN)       # door cards
 	k.box(Vector3(0, -0.12, 0.98), Vector3(1.60, 0.40, 0.30), CABIN)               # rear bench
+	k.box(Vector3(0, 0.71, 0.22), Vector3(1.28, 0.02, 1.0), Color(0.55, 0.54, 0.52))  # headliner
 	k.add_to(self, matte)
 
 	steering_wheel = Node3D.new()

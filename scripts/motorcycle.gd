@@ -48,7 +48,8 @@ func _ready() -> void:
 	_lean.add_child(_headlight)
 
 	fp_marker = Marker3D.new()
-	fp_marker.position = Vector3(0.0, 1.38, -0.05)
+	fp_marker.position = Vector3(0.0, 1.42, 0.14)
+	fp_marker.rotation.x = -0.14   # look down enough to see the handlebars
 	add_child(fp_marker)
 	tp_marker = Marker3D.new()
 	tp_marker.position = Vector3(0.0, 1.9, 3.0)
