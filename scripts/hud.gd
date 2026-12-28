@@ -103,7 +103,7 @@ func _tile(name_: String) -> Rect2:
 
 func _draw() -> void:
 	var rects := _rects()
-	var dial := Rect2(size.x * 0.5 - 90.0, size.y - 190.0, 180.0, 180.0)
+	var dial := Rect2(size.x * 0.5 - 80.0, 8.0, 160.0, 160.0)
 	# All atlas quads first, then all text, so each batches together.
 	draw_texture_rect_region(_atlas, Rect2(14.0, 14.0, 330.0, 92.0), _tile("panel"))
 	draw_texture_rect_region(_atlas, dial, _tile("dial"))
@@ -118,8 +118,8 @@ func _draw() -> void:
 	draw_string(font, Vector2(28.0, 48.0), _title, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 26)
 	draw_string(font, Vector2(28.0, 76.0), _status, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 17, Color(0.8, 0.85, 0.9))
 	draw_string(font, Vector2(28.0, 98.0), "%d FPS" % _fps, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 0.9, 0.6))
-	draw_string(font, dial.position + Vector2(0.0, 102.0), str(_speed), HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 56)
-	draw_string(font, dial.position + Vector2(0.0, 132.0), "km/h", HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 18,
+	draw_string(font, dial.position + Vector2(0.0, 92.0), str(_speed), HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 56)
+	draw_string(font, dial.position + Vector2(0.0, 118.0), "km/h", HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 18,
 		Color(0.75, 0.8, 0.85))
 	var q: Rect2 = rects["quality_cycle"]
 	draw_string(font, q.position + Vector2(0.0, q.size.y + 18.0), quality_name, HORIZONTAL_ALIGNMENT_CENTER,
