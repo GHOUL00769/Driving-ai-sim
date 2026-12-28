@@ -18,7 +18,7 @@ adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
 sleep 45
 check "still running 45 s after start" "adb shell pidof $PKG > /dev/null"
 shot device_start
-read -r W H < <(identify -format "%w %h" device_start.png)
+read -r W H < <(python3 -c 'import struct;d=open("device_start.png","rb").read(24);print(*struct.unpack(">II",d[16:24]))')
 # Hold the GAS button (bottom right).
 adb shell input swipe $((W * 917 / 1000)) $((H * 860 / 1000)) $((W * 917 / 1000)) $((H * 860 / 1000)) 15000
 shot device_driving
@@ -31,7 +31,7 @@ sleep 10
 check "survives leaving and returning" "adb shell pidof $PKG > /dev/null"
 shot device_resumed
 adb logcat -d > logcat.txt
-grep -E "SCRIPT ERROR|SHADER ERROR|FATAL EXCEPTION|Fatal signal|E godot" logcat.txt | head -20 | sed 's/^/INFO log: /'
-check "no crash or script error in the log" "! grep -qE 'SCRIPT ERROR|SHADER ERROR|FATAL EXCEPTION|Fatal signal.*(drivingsim|GLThread|VkThread)' logcat.txt"
+grep -E "SCRIPT ERROR|SHADER ERROR|Program linking failed|GL_MAX|FATAL EXCEPTION|Fatal signal|E godot" logcat.txt | head -20 | sed 's/^/INFO log: /'
+check "no crash or script error in the log" "! grep -qE 'SCRIPT ERROR|SHADER ERROR|Program linking failed|FATAL EXCEPTION|Fatal signal.*(drivingsim|GLThread|VkThread)' logcat.txt"
 echo "RESULT failures=$fail"
 exit $fail
