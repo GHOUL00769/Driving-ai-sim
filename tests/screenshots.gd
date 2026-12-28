@@ -8,7 +8,7 @@ const SPOTS := [
 	["village", 2050.0, 250.0, 2200.0, 300.0],
 	["forest", -1300.0, 250.0, -1800.0, 500.0],
 	["mountain", -900.0, -2500.0, -300.0, -2300.0],
-	["lake", 1300.0, 2000.0, 1150.0, 2750.0],
+	["lake", 1300.0, 2000.0, 1200.0, 2420.0],
 ]
 
 
@@ -37,4 +37,13 @@ func _run() -> void:
 		print("INFO %s draw calls=%d triangles=%d" % [spot[0],
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+	# Snow on the motorcycle, to check the weather and vehicle buttons visually.
+	game._on_tap("weather_cycle")
+	game._on_tap("weather_cycle")
+	game._on_tap("switch_vehicle")
+	for i in 200:
+		await process_frame
+	var snow := root.get_texture().get_image()
+	snow.resize(480, 270, Image.INTERPOLATE_BILINEAR)
+	print("SHOT snow_bike %s" % Marshalls.raw_to_base64(snow.save_jpg_to_buffer(0.6)))
 	quit()

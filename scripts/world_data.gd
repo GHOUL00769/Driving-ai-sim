@@ -9,7 +9,7 @@ const STEP := 10.0             # road sample spacing
 const BUCKET := 128.0          # spatial hash cell for road lookups
 const MAX_BLEND := 90.0        # widest cutting/embankment beside a road
 const CITY_RADIUS := 430.0
-const LAKE_CENTER := Vector2(1150.0, 2750.0)
+const LAKE_CENTER := Vector2(1200.0, 2420.0)
 const LAKE_RADIUS := 380.0
 const WATER_Y := -3.0
 

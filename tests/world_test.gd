@@ -28,8 +28,50 @@ func _run() -> void:
 	# West road, western climb, mountain pass, east hills road, east highway back.
 	await _drive("car", _route([[4, false], [5, false], [6, false], [8, false], [0, true]]), 17.0)
 	await _drive("motorcycle", _route([[2, false], [3, false]]), 20.0)
+	await _check_buttons()
 	print("RESULT failures=%d" % _failures)
 	quit(1 if _failures > 0 else 0)
+
+
+## The HUD buttons, on the real game scene, far from the start point.
+func _check_buttons() -> void:
+	_world.free()
+	var game: Node3D = load("res://scenes/Main.tscn").instantiate()
+	root.add_child(game)
+	for i in 30:
+		await physics_frame
+	var car: Node3D = game.vehicles[0]
+	var bike: Node3D = game.vehicles[1]
+	var h: float = game.world.height_at(-900.0, -2500.0)
+	car.global_position = Vector3(-900.0, h + 0.8, -2500.0)
+	for i in 60:
+		await physics_frame
+	game._on_tap("switch_vehicle")
+	for i in 60:
+		await physics_frame
+	var apart := _flat(car.global_position, bike.global_position)
+	_check("VEHICLE swaps in place", game.active == 1 and bike.visible and not car.visible and apart < 5.0,
+		"%.1f m apart, bike y=%.1f ground=%.1f" % [apart, bike.global_position.y, h])
+	game._on_tap("switch_vehicle")
+	for i in 60:
+		await physics_frame
+	_check("VEHICLE swaps back", game.active == 0 and car.visible and car.global_position.y > h - 2.0,
+		"car y=%.1f" % car.global_position.y)
+	var kinds := []
+	for i in 4:
+		game._on_tap("weather_cycle")
+		kinds.append(game.weather.kind_name())
+		await process_frame
+	_check("WEATHER cycles", kinds == ["Rain", "Snow", "Fog", "Sunny"], str(kinds))
+	var hour: float = game.day_night.hour
+	game._on_tap("time_skip")
+	_check("+3 HRS advances time", absf(fposmod(game.day_night.hour - hour, 24.0) - 3.0) < 0.1, "%.1f" % game.day_night.hour)
+	game._on_tap("camera_toggle")
+	await process_frame
+	await process_frame
+	_check("CAMERA switches view", game.camera.first_person
+		and game.camera.global_position.distance_to(car.global_position) < 2.0, "")
+	game.free()
 
 
 func _check(label: String, ok: bool, detail: String) -> void:
