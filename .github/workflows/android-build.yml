@@ -132,6 +132,16 @@ jobs:
           code=${PIPESTATUS[0]}
           grep -q "RESULT failures=0" /tmp/world.log && [ "$code" = 0 ] && ! grep -q "SCRIPT ERROR" /tmp/world.log
 
+      - name: Benchmark (software rendering, phone resolution)
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
+          "$HOME/godot/godot" --headless --path . --import > /dev/null 2>&1
+          timeout 250 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
+            --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
+            --resolution 1520x720 --script res://tests/bench.gd
+
       - name: Screenshots (software rendering)
         timeout-minutes: 5
         continue-on-error: true
