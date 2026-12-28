@@ -4,7 +4,7 @@ extends RefCounted
 
 const PATH := "user://settings.cfg"
 const NAMES := ["LOW", "MEDIUM", "HIGH"]
-const SCALE := [0.6, 0.8, 1.0]            # 3D resolution (the HUD stays sharp)
+const SCALE := [0.55, 0.75, 1.0]            # 3D resolution (the HUD stays sharp)
 const DETAIL_RANGE := [140.0, 250.0, 380.0]   # bushes, rocks, fences, hay
 const SHADOWS := [false, false, true]     # real-time sun shadows
 const PARTICLES := [0.4, 0.7, 1.0]        # rain and snow amount

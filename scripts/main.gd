@@ -48,17 +48,17 @@ func _ready() -> void:
 	camera = CameraRig.new()
 	camera.near = 0.2
 	camera.far = 1800.0
-	camera.ground = world.height_at
 	add_child(camera)
 	camera.current = true
 
 	weather = WeatherSystem.new()
 	add_child(weather)
-	weather.setup(env, world, camera)
+	weather.setup(env, world)
 
 	day_night = DayNightCycle.new()
 	add_child(day_night)
 	day_night.lighting_changed.connect(world.set_lighting)
+	day_night.sun_changed.connect(world.set_sun)
 	day_night.setup(env, sun)
 	day_night.night_changed.connect(_on_night_changed)
 
@@ -78,14 +78,14 @@ func _process(delta: float) -> void:
 	day_night.weather_mult = weather.light_multiplier()
 	day_night.weather_darkness = weather.darkness()
 	var v = vehicles[active]
-	# Safety net: put a vehicle back if it ever ends up under the ground.
-	var ground := world.height_at(v.global_position.x, v.global_position.z)
-	if v.global_position.y < ground - 4.0:
-		v.global_position.y = ground + 1.0
 	_hud_wait -= delta
 	if _hud_wait > 0.0:
 		return
 	_hud_wait = 0.2
+	# Safety net: put a vehicle back if it ever ends up under the ground.
+	var ground := world.height_at(v.global_position.x, v.global_position.z)
+	if v.global_position.y < ground - 3.0:
+		v.global_position.y = ground + 1.0
 	vehicles[0].surface_grip = weather.grip()
 	# Morning mist over the forest and lake; thicker fog there on foggy days.
 	var area := world.data.region(v.global_position.x, v.global_position.z)
@@ -131,6 +131,7 @@ func _apply_quality(level: int) -> void:
 	for v in vehicles:
 		v.set_headlight_count(GraphicsSettings.HEADLIGHTS[level])
 	camera.far = GraphicsSettings.VIEW[level]
+	world.set_lite(level == 0)
 	sun.shadow_enabled = GraphicsSettings.SHADOWS[level]
 	hud.quality_name = GraphicsSettings.NAMES[level]
 	_refresh_lights()

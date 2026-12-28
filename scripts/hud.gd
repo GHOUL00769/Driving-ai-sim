@@ -25,6 +25,7 @@ var _speed := 0
 var _title := ""
 var _status := ""
 var _fps := 0
+var _cpu := 0
 
 
 func _ready() -> void:
@@ -46,6 +47,8 @@ func update_info(kmh: float, vehicle: String, weather_name: String, clock: Strin
 	_title = title
 	_status = status
 	_fps = fps
+	_cpu = roundi((Performance.get_monitor(Performance.TIME_PROCESS) 
+		+ Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
 	queue_redraw()
 
 
@@ -117,7 +120,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_string(font, Vector2(28.0, 48.0), _title, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 26)
 	draw_string(font, Vector2(28.0, 76.0), _status, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 17, Color(0.8, 0.85, 0.9))
-	draw_string(font, Vector2(28.0, 98.0), "%d FPS" % _fps, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 0.9, 0.6))
+	draw_string(font, Vector2(28.0, 98.0), "%d FPS   cpu %d ms" % [_fps, _cpu], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 0.9, 0.6))
 	draw_string(font, dial.position + Vector2(0.0, 92.0), str(_speed), HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 56)
 	draw_string(font, dial.position + Vector2(0.0, 118.0), "km/h", HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 18,
 		Color(0.75, 0.8, 0.85))

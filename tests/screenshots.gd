@@ -85,25 +85,22 @@ func _run() -> void:
 		img.resize(480, 270, Image.INTERPOLATE_BILINEAR)
 		print("SHOT %s %s" % [view[0], Marshalls.raw_to_base64(img.save_jpg_to_buffer(0.6))])
 		print("INFO %s draw calls=%d" % [view[0], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
-	game.day_night.hour = 22.0
-	game.day_night.refresh()
-	var night_car: Node3D = game.vehicles[0]
-	night_car.global_transform = Transform3D(Basis(), Vector3(2.5, 0.8, 140.0))
-	night_car.linear_velocity = Vector3.ZERO
-	for i in 120:
-		await process_frame
-	var chunk: Node3D = game.world.chunks[Vector2i(0, 0)]
-	var glow: Node = chunk.get_node_or_null("glow")
-	print("INFO glow node=%s visible=%s strength=%s beam=%s headlights_on=%s night=%s" % [glow, glow.visible if glow else false,
-		game.world.glow_material.get_shader_parameter("strength"), night_car._beam.visible, night_car._lights_on, game.day_night.is_night])
-	var top := Camera3D.new()
-	game.add_child(top)
-	top.position = Vector3(2.5, 45.0, 140.0)
-	top.rotation_degrees = Vector3(-65.0, 0, 0)
-	top.current = true
-	for i in 30:
-		await process_frame
-	var above := root.get_texture().get_image()
-	above.resize(480, 270, Image.INTERPOLATE_BILINEAR)
-	print("SHOT top_night %s" % Marshalls.raw_to_base64(above.save_jpg_to_buffer(0.7)))
+	# LOW (per-vertex lighting) against MEDIUM (per-pixel) at the same place.
+	for level_name in ["low_day", "medium_day"]:
+		game.day_night.hour = 11.0
+		game.day_night.refresh()
+		while game.weather.kind_name() != "Sunny":
+			game._on_tap("weather_cycle")
+		if level_name == "medium_day":
+			game._on_tap("quality_cycle")
+		var subject: Node3D = game.vehicles[game.active]
+		var at_y: float = game.world.height_at(2050.0, 250.0)
+		subject.global_transform = Transform3D(Basis(Vector3.UP, -PI * 0.6), Vector3(2050.0, at_y + 0.8, 250.0))
+		subject.linear_velocity = Vector3.ZERO
+		game.camera.snap()
+		for i in 200:
+			await process_frame
+		var cmp := root.get_texture().get_image()
+		cmp.resize(480, 270, Image.INTERPOLATE_BILINEAR)
+		print("SHOT %s %s" % [level_name, Marshalls.raw_to_base64(cmp.save_jpg_to_buffer(0.7))])
 	quit()

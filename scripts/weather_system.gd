@@ -15,7 +15,6 @@ const AMBIENCE := [0.0, 0.05, 0.8, 0.2, 0.1]
 const GRIP := [1.0, 1.0, 0.75, 0.55, 0.9]     # car tyre grip
 
 var kind: int = Kind.SUNNY
-var follow: Node3D
 var ground_snow := [0.0, 0.0, 0.0, 1.0, 0.0]
 var ground_dim := [1.0, 0.93, 0.72, 1.0, 0.9]
 var road_wet := [0.0, 0.0, 1.0, 0.15, 0.35]
@@ -27,20 +26,19 @@ var _snow_amount := 0.0
 var _dim := 1.0
 var _wet := 0.0
 var _fog := 0.0
-var _rain: GPUParticles3D
-var _snow: GPUParticles3D
+var _rain: MeshInstance3D
+var _snow: MeshInstance3D
 var _ambience: AmbienceSound
 var _sun_mult := 1.0
 
 
-func setup(env: Environment, world: WorldBuilder, follow_node: Node3D) -> void:
+func setup(env: Environment, world: WorldBuilder) -> void:
 	_env = env
 	_world = world
-	follow = follow_node
 
-	_rain = _make_rain()
+	_rain = _make_fall(700, Color(0.75, 0.8, 0.9, 0.45), 12.0, 0.0, Vector2(0.025, 0.55))
 	add_child(_rain)
-	_snow = _make_snow()
+	_snow = _make_fall(600, Color(0.95, 0.97, 1.0, 0.9), 1.6, 0.6, Vector2(0.09, 0.09))
 	add_child(_snow)
 	_ambience = AmbienceSound.new()
 	add_child(_ambience)
@@ -54,15 +52,11 @@ func setup(env: Environment, world: WorldBuilder, follow_node: Node3D) -> void:
 	_world.set_wet(_wet)
 	_sun_mult = SUN_MULT[kind]
 	_ambience.intensity = AMBIENCE[kind]
-	_rain.emitting = kind == Kind.RAIN
-	_snow.emitting = kind == Kind.SNOW
+	_rain.visible = kind == Kind.RAIN
+	_snow.visible = kind == Kind.SNOW
 
 
 func _process(delta: float) -> void:
-	if follow != null:
-		_rain.global_position = follow.global_position + Vector3(0.0, 12.0, 0.0)
-		_snow.global_position = follow.global_position + Vector3(0.0, 14.0, 0.0)
-
 	var k := clampf(delta * 0.8, 0.0, 1.0)
 	_fog = lerpf(_fog, FOG_DENSITY[kind] + mist, k)
 	_env.fog_density = _fog
@@ -77,14 +71,14 @@ func _process(delta: float) -> void:
 
 
 func set_particle_ratio(ratio: float) -> void:
-	_rain.amount = int(600 * ratio)
-	_snow.amount = int(400 * ratio)
+	_fill(_rain, ratio)
+	_fill(_snow, ratio)
 
 
 func cycle() -> void:
 	kind = (kind + 1) % KIND_NAMES.size()
-	_rain.emitting = kind == Kind.RAIN
-	_snow.emitting = kind == Kind.SNOW
+	_rain.visible = kind == Kind.RAIN
+	_snow.visible = kind == Kind.SNOW
 	changed.emit(kind)
 
 
@@ -104,59 +98,37 @@ func darkness() -> float:
 	return DARKNESS[kind]
 
 
-func _make_rain() -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.amount = 600
-	p.lifetime = 1.0
-	p.visibility_aabb = AABB(Vector3(-40.0, -20.0, -40.0), Vector3(80.0, 40.0, 80.0))
-
-	var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(30.0, 0.5, 30.0)
-	pm.direction = Vector3(0.0, -1.0, 0.0)
-	pm.spread = 2.0
-	pm.initial_velocity_min = 11.0
-	pm.initial_velocity_max = 13.0
-	pm.gravity = Vector3.ZERO
-	p.process_material = pm
-
-	var streak := BoxMesh.new()
-	streak.size = Vector3(0.03, 0.5, 0.03)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.75, 0.8, 0.9, 0.45)
-	streak.material = mat
-	p.draw_pass_1 = streak
-	return p
+## `count` thin quads scattered in the wrapping box; the shader does the rest.
+func _make_fall(count: int, tint: Color, speed: float, sway: float, drop: Vector2) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/precipitation.gdshader")
+	material.set_shader_parameter("tint", tint)
+	material.set_shader_parameter("speed", speed)
+	material.set_shader_parameter("sway", sway)
+	material.set_shader_parameter("drop", drop)
+	mi.material_override = material
+	mi.custom_aabb = AABB(Vector3.ONE * -5000.0, Vector3.ONE * 10000.0)
+	mi.set_meta("count", count)
+	_fill(mi, 1.0)
+	mi.visible = false
+	return mi
 
 
-func _make_snow() -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.amount = 400
-	p.lifetime = 6.0
-	p.visibility_aabb = AABB(Vector3(-40.0, -20.0, -40.0), Vector3(80.0, 40.0, 80.0))
-
-	var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(30.0, 0.5, 30.0)
-	pm.direction = Vector3(0.0, -1.0, 0.0)
-	pm.spread = 25.0
-	pm.initial_velocity_min = 1.2
-	pm.initial_velocity_max = 2.0
-	pm.gravity = Vector3.ZERO
-	pm.turbulence_enabled = true
-	pm.turbulence_noise_strength = 0.6
-	p.process_material = pm
-
-	var flake := SphereMesh.new()
-	flake.radius = 0.07
-	flake.height = 0.14
-	flake.radial_segments = 4
-	flake.rings = 2
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.95, 0.97, 1.0)
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flake.material = mat
-	p.draw_pass_1 = flake
-	return p
+func _fill(mi: MeshInstance3D, ratio: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	for n in int(int(mi.get_meta("count")) * ratio):
+		var seed_pos := Vector3(rng.randf() * 40.0, rng.randf() * 14.0, rng.randf() * 40.0)
+		for uv in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+			verts.append(seed_pos)
+			uvs.append(uv)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mi.mesh = mesh

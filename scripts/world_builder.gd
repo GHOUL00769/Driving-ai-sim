@@ -14,13 +14,10 @@ render_mode diffuse_lambert, specular_disabled;
 uniform float snow = 0.0;
 uniform float dim = 1.0;
 uniform float night = 0.0;
-uniform vec2 hole_min = vec2(0.0);
-uniform vec2 hole_max = vec2(0.0);
 uniform sampler2D detail : repeat_enable, filter_linear_mipmap;
 varying vec3 world_pos;
 void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	if (world_pos.x > hole_min.x && world_pos.x < hole_max.x && world_pos.z > hole_min.y && world_pos.z < hole_max.y) discard;
 	vec3 c = mix(COLOR.rgb, vec3(0.9, 0.92, 0.96), snow * 0.9) * dim;
 	c *= 0.62 + 0.5 * texture(detail, world_pos.xz / 23.0).r + 0.26 * texture(detail, world_pos.xz / 3.7).r;
 	ALBEDO = pow(c, vec3(2.2));
@@ -38,6 +35,11 @@ var streak_material: ShaderMaterial
 var chunks := {}              # Vector2i -> Node3D
 
 var _far_material: ShaderMaterial
+var _far_mesh: ArrayMesh
+var _far_arrays: Array
+var _hole := Rect2i()           # in chunk coordinates
+var _lite := false
+var _full_shaders := {}
 var detail_range := 140.0
 var _scenery: Scenery
 var _tasks := {}              # Vector2i -> task id
@@ -47,6 +49,7 @@ var _centre := Vector2i(99999, 99999)
 var _queue: Array[Vector2i] = []
 var _night := 0.0
 var _wet := 0.0
+var _surface := Vector2(-1, -1)
 
 
 func build() -> void:
@@ -80,6 +83,31 @@ static func chunk_of(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / ChunkBuilder.SIZE), floori(p.z / ChunkBuilder.SIZE))
 
 
+## LOW swaps in per-vertex lighting; the parameters keep their names.
+func set_lite(lite: bool) -> void:
+	_lite = lite
+	var lite_shaders := {
+		ground_material: preload("res://scripts/terrain_lite.gdshader"),
+		_far_material: preload("res://scripts/terrain_lite.gdshader"),
+		road_material: preload("res://scripts/road_lite.gdshader"),
+		_scenery.materials.solid: preload("res://scripts/solid_lite.gdshader"),
+		_scenery.materials.window: preload("res://scripts/window_lite.gdshader"),
+	}
+	for m in lite_shaders:
+		if not _full_shaders.has(m):
+			_full_shaders[m] = m.shader
+		m.shader = lite_shaders[m] if lite else _full_shaders[m]
+	_update_glow()
+
+
+## Sun and ambient light in linear colour, for the per-vertex shaders.
+func set_sun(direction: Vector3, sun: Color, ambient: Color) -> void:
+	for m in [ground_material, _far_material, road_material, _scenery.materials.solid, _scenery.materials.window]:
+		m.set_shader_parameter("sun_dir", direction)
+		m.set_shader_parameter("sun_color", Vector3(sun.r, sun.g, sun.b))
+		m.set_shader_parameter("ambient", Vector3(ambient.r, ambient.g, ambient.b))
+
+
 func set_detail_range(value: float) -> void:
 	detail_range = value
 	for node in chunks.values():
@@ -90,6 +118,9 @@ func set_detail_range(value: float) -> void:
 
 ## Weather effects on the ground, for both near and distant terrain.
 func set_ground(snow: float, dim: float) -> void:
+	if Vector2(snow, dim).distance_to(_surface) < 0.004:
+		return
+	_surface = Vector2(snow, dim)
 	for m in [ground_material, _far_material]:
 		m.set_shader_parameter("snow", snow)
 		m.set_shader_parameter("dim", dim)
@@ -128,7 +159,7 @@ func _show_glow(node: Node3D) -> void:
 		glow.visible = _night > 0.02
 	var streak: MeshInstance3D = node.get_node_or_null("streak")
 	if streak != null:
-		streak.visible = _night > 0.02 and _wet > 0.05
+		streak.visible = _night > 0.02 and _wet > 0.05 and not _lite
 
 
 func _process(_delta: float) -> void:
@@ -199,7 +230,7 @@ func _exit_tree() -> void:
 	_tasks.clear()
 
 
-## Hides the coarse mesh wherever detailed chunks are complete.
+## Cuts the coarse mesh away wherever detailed chunks are complete.
 func _update_hole(c: Vector2i) -> void:
 	var radius := 1
 	var full := true
@@ -209,10 +240,38 @@ func _update_hole(c: Vector2i) -> void:
 			break
 	if full:
 		radius = NEAR
-	var lo := Vector2(c - Vector2i(radius, radius)) * ChunkBuilder.SIZE + Vector2(3, 3)
-	var hi := Vector2(c + Vector2i(radius + 1, radius + 1)) * ChunkBuilder.SIZE - Vector2(3, 3)
-	_far_material.set_shader_parameter("hole_min", lo)
-	_far_material.set_shader_parameter("hole_max", hi)
+	var hole := Rect2i(c - Vector2i(radius, radius), Vector2i(radius, radius) * 2 + Vector2i.ONE)
+	if hole == _hole:
+		return
+	_hole = hole
+	_index_far()
+
+
+func _index_far() -> void:
+	var n := int(WorldData.HALF * 2.0 / FAR_CELL) + 1
+	var per_chunk := int(ChunkBuilder.SIZE / FAR_CELL)
+	var offset := int(WorldData.HALF / FAR_CELL)
+	var lo := _hole.position * per_chunk + Vector2i(offset, offset)
+	var hi := _hole.end * per_chunk + Vector2i(offset, offset)
+	var indices := PackedInt32Array()
+	indices.resize((n - 1) * (n - 1) * 6)
+	var at := 0
+	for j in n - 1:
+		for i in n - 1:
+			if i >= lo.x and i < hi.x and j >= lo.y and j < hi.y:
+				continue
+			var a := j * n + i
+			indices[at] = a
+			indices[at + 1] = a + 1
+			indices[at + 2] = a + n + 1
+			indices[at + 3] = a
+			indices[at + 4] = a + n + 1
+			indices[at + 5] = a + n
+			at += 6
+	indices.resize(at)
+	_far_arrays[Mesh.ARRAY_INDEX] = indices
+	_far_mesh.clear_surfaces()
+	_far_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _far_arrays)
 
 
 func _add_chunk(d: Dictionary) -> void:
@@ -306,7 +365,6 @@ func _build_far() -> void:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
 	for j in n:
 		for i in n:
 			var x := -WorldData.HALF + i * FAR_CELL
@@ -318,13 +376,14 @@ func _build_far() -> void:
 			verts.append(Vector3(x, y - 3.0, z))
 			normals.append(normal)
 			colors.append(data.ground_color(x, z, y, 1.0 - normal.y))
-	for j in n - 1:
-		for i in n - 1:
-			var a := j * n + i
-			for k in [a, a + 1, a + n + 1, a, a + n + 1, a + n]:
-				indices.append(k)
+	_far_arrays.resize(Mesh.ARRAY_MAX)
+	_far_arrays[Mesh.ARRAY_VERTEX] = verts
+	_far_arrays[Mesh.ARRAY_NORMAL] = normals
+	_far_arrays[Mesh.ARRAY_COLOR] = colors
+	_far_mesh = ArrayMesh.new()
+	_index_far()
 	var mi := MeshInstance3D.new()
-	mi.mesh = _array_mesh(verts, normals, colors, indices)
+	mi.mesh = _far_mesh
 	mi.material_override = _far_material
 	add_child(mi)
 

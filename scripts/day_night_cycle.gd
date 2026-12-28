@@ -5,6 +5,7 @@ extends Node
 
 signal night_changed(is_night: bool)
 signal lighting_changed(sky_light: Color, night: float)
+signal sun_changed(direction: Vector3, sun: Color, ambient: Color)
 
 const DAY_TOP := Color(0.25, 0.5, 0.92)
 const DAY_HORIZON := Color(0.72, 0.82, 0.92)
@@ -111,6 +112,10 @@ func _apply() -> void:
 	_env.ambient_light_color = NIGHT_AMBIENT.lerp(DAY_AMBIENT, daylight)
 	_env.ambient_light_energy = 1.0
 
+	var energy := _sun.light_energy
+	var direct := _sun.light_color.srgb_to_linear()
+	sun_changed.emit(_sun.global_transform.basis.z, Color(direct.r * energy, direct.g * energy, direct.b * energy),
+		_env.ambient_light_color.srgb_to_linear())
 	lighting_changed.emit(horizon, 1.0 - smoothstep(-0.05, 0.18, elev))
 
 	var night_now := elev < 0.08
