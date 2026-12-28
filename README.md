@@ -35,7 +35,7 @@ failed; open the run log to see the error.
 | Action | Phone (touch) | Keyboard (desktop testing) |
 |---|---|---|
 | Throttle | GAS button | W / Up |
-| Brake / reverse | BRAKE button | S / Down |
+| Brake (press again when stopped to reverse) | BRAKE button | S / Down |
 | Steer | LEFT / RIGHT buttons | A / D or Left / Right |
 | Handbrake | HAND button | Space |
 | Camera | CAMERA button | C |

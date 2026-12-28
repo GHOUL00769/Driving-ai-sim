@@ -5,6 +5,7 @@ extends VehicleBody3D
 
 const ENGINE_FORCE := 1600.0    # force per driven wheel (N)
 const BRAKE_FORCE := 40.0
+const HANDBRAKE_FORCE := 40.0   # rear wheels only
 const PARK_BRAKE := 8.0         # light brake when the car is not being driven
 const MAX_STEER := 0.55         # radians at standstill
 const MAX_SPEED := 38.0         # m/s (about 137 km/h)
@@ -20,6 +21,8 @@ var _controlled := false
 var _headlights: Array[SpotLight3D] = []
 var _rear_wheels: Array[VehicleWheel3D] = []
 var _rpm := 0.0
+var _reversing := false
+var _brake_was_down := false
 
 
 func _ready() -> void:
@@ -50,16 +53,34 @@ func _physics_process(delta: float) -> void:
 	var speed := linear_velocity.length()
 	var forward_speed := linear_velocity.dot(-global_transform.basis.z)
 
-	if brake_in > 0.0 and forward_speed < 1.0:
-		engine_force = -ENGINE_FORCE * 0.5 * brake_in   # reverse
-		brake = 0.0
+	# BRAKE stops the car. To reverse, release it and press it again once stopped.
+	var brake_down := brake_in > 0.0
+	if brake_down and not _brake_was_down and forward_speed < 0.5:
+		_reversing = true
+	elif not brake_down:
+		_reversing = false
+	_brake_was_down = brake_down
+
+	# VehicleBody3D pushes toward +Z for a positive force, and this car faces -Z,
+	# so driving forward needs a negative force. Brakes only act at zero force.
+	var drive := 0.0
+	var braking := 0.0 if _controlled else PARK_BRAKE
+	if hand > 0.0:
+		pass
+	elif _reversing:
+		drive = ENGINE_FORCE * 0.5 * brake_in
+	elif brake_down:
+		braking = BRAKE_FORCE * brake_in
 	else:
 		var limiter := clampf(1.0 - speed / MAX_SPEED, 0.0, 1.0)
-		engine_force = ENGINE_FORCE * throttle * limiter
-		brake = BRAKE_FORCE * brake_in if _controlled else PARK_BRAKE
+		drive = -ENGINE_FORCE * throttle * limiter
+	engine_force = drive
+	brake = braking
 
 	for wheel in _rear_wheels:
 		wheel.wheel_friction_slip = lerpf(GRIP_NORMAL, GRIP_HANDBRAKE, hand)
+		if hand > 0.0:
+			wheel.brake = HANDBRAKE_FORCE * hand
 
 	var steer_limit := MAX_STEER / (1.0 + speed * 0.05)
 	steering = lerpf(steering, steer_in * steer_limit, clampf(delta * 8.0, 0.0, 1.0))
