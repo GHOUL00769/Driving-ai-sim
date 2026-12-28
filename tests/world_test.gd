@@ -128,10 +128,10 @@ func _drive(kind: String, route: PackedVector3Array, target: float) -> void:
 		var turn := clampf(atan2(-to.x, -to.z) * 2.5, -1.0, 1.0)     # positive = left
 		var speed: float = (v.linear_velocity if v is VehicleBody3D else v.velocity).length()
 		var goal := target * (1.0 - 0.55 * minf(absf(turn), 1.0))
-		_set("steer_left", maxf(turn, 0.0))
-		_set("steer_right", maxf(-turn, 0.0))
-		_set("throttle", 1.0 if speed < goal else 0.0)
-		_set("brake", 0.6 if speed > goal + 4.0 else 0.0)
+		_axis("steer_left", maxf(turn, 0.0))
+		_axis("steer_right", maxf(-turn, 0.0))
+		_axis("throttle", 1.0 if speed < goal else 0.0)
+		_axis("brake", 0.6 if speed > goal + 4.0 else 0.0)
 		stuck = stuck + 1 if speed < 1.0 else 0
 		max_chunks = maxi(max_chunks, _world.chunks.size())
 		if frames == 60 * 60:
@@ -159,7 +159,7 @@ func _flat(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
-func _set(action: String, strength: float) -> void:
+func _axis(action: String, strength: float) -> void:
 	if strength > 0.01:
 		Input.action_press(action, strength)
 	else:
