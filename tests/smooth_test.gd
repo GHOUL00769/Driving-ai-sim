@@ -62,24 +62,37 @@ func _run() -> void:
 		var got: int = (world._far_arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
 		_check("horizon hole %s" % hole, got == want, "%d indices, %.2f ms" % [got, ms])
 
-	# Jump one chunk along and time how long each frame's loading takes.
-	var centre: Vector2i = world._centre
-	var spot: Vector3 = game.vehicles[0].global_position + Vector3(ChunkBuilder.SIZE, 0, 0)
+	# Drive into the next chunk the way the game does: the outer ring is
+	# already loaded, so no frame should have to build ground on the spot.
 	world.focus = null
-	world.set_process(true)
+	var start: Vector3 = game.vehicles[0].global_position
+	await _settle(world, start)
+	var centre: Vector2i = world._centre
+	var worst := await _settle(world, start + Vector3(ChunkBuilder.SIZE, 0, 0))
+	print("INFO worst loading step on entering a new area: %.1f ms" % worst)
+	_check("new area fully loaded", _complete(world) and world._parts.is_empty() and world._centre != centre,
+		"%d chunks, %d parts waiting" % [world.chunks.size(), world._parts.size()])
+	print("RESULT failures=%d" % failures)
+	quit(1 if failures > 0 else 0)
+
+
+func _complete(world: WorldBuilder) -> bool:
+	for key in world._queue:
+		if not world.chunks.has(key):
+			return false
+	return not world._queue.is_empty()
+
+
+## Streams around `spot` until everything is in; returns the slowest step in ms.
+func _settle(world: WorldBuilder, spot: Vector3) -> float:
 	var worst := 0.0
-	for i in 400:
+	var deadline := Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline:
 		var t := Time.get_ticks_usec()
 		world.update(spot)
 		worst = maxf(worst, (Time.get_ticks_usec() - t) / 1000.0)
 		await process_frame
-	print("INFO worst loading step on a new area: %.1f ms" % worst)
-	var complete := true
-	for key in world._queue:
-		var node: Node = world.chunks.get(key)
-		if node == null:
-			complete = false
-	_check("new area fully loaded", complete and world._parts.is_empty() and world._centre != centre,
-		"%d chunks, %d parts waiting" % [world.chunks.size(), world._parts.size()])
-	print("RESULT failures=%d" % failures)
-	quit(1 if failures > 0 else 0)
+		OS.delay_msec(5)
+		if _complete(world) and world._parts.is_empty():
+			break
+	return worst
