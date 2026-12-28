@@ -10,7 +10,7 @@ shot() {
 }
 
 adb shell settings put secure immersive_mode_confirmations confirmed
-check "APK installs" "adb install --abi armeabi-v7a DrivingSim-debug.apk"
+check "APK installs" "adb install --abi armeabi-v7a DrivingSim.apk"
 adb shell dumpsys package $PKG | grep -E "primaryCpuAbi|versionName|targetSdk" | sed 's/^ */INFO /'
 check "runs the 32-bit ARM code" "adb shell dumpsys package $PKG | grep -q 'primaryCpuAbi=armeabi-v7a'"
 adb logcat -c
@@ -30,6 +30,19 @@ adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
 sleep 10
 check "survives leaving and returning" "adb shell pidof $PKG > /dev/null"
 shot device_resumed
+# Exercise the rest: rain, night, motorcycle, every graphics level, first person.
+tap() { adb shell input tap $((W * $1 / 1000)) $((H * $2 / 1000)); sleep 3; }
+GFX=692; VEHICLE=765; TIME=831; WEATHER=900; CAMERA=962; TOP=79
+tap $WEATHER $TOP; tap $WEATHER $TOP
+tap $TIME $TOP; tap $TIME $TOP; tap $TIME $TOP
+sleep 10; shot device_rain_night
+tap $VEHICLE $TOP
+adb shell input swipe $((W * 917 / 1000)) $((H * 860 / 1000)) $((W * 917 / 1000)) $((H * 860 / 1000)) 10000
+shot device_bike
+tap $GFX $TOP; sleep 15; shot device_medium
+tap $GFX $TOP; sleep 20; shot device_high
+tap $CAMERA $TOP; sleep 10; shot device_first_person
+check "still running after all modes" "adb shell pidof $PKG > /dev/null"
 adb logcat -d > logcat.txt
 grep -E "SCRIPT ERROR|SHADER ERROR|Program linking failed|GL_MAX|FATAL EXCEPTION|Fatal signal|E godot" logcat.txt | head -20 | sed 's/^/INFO log: /'
 check "no crash or script error in the log" "! grep -qE 'SCRIPT ERROR|SHADER ERROR|Program linking failed|FATAL EXCEPTION|Fatal signal.*(drivingsim|GLThread|VkThread)' logcat.txt"

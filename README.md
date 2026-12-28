@@ -8,7 +8,7 @@ is needed to build.
 
 1. Open the **Actions** tab of this repository.
 2. Open the latest **Build Android APK** run (it runs on every push to `main`).
-3. Download the **DrivingSim-debug** artifact and unzip it to get `DrivingSim-debug.apk`.
+3. Download the **DrivingSim** artifact and unzip it to get `DrivingSim.apk`.
 4. Copy the APK to your phone and install it. Android will ask you to allow installs
    from your file manager or browser; allow it for that app.
 
@@ -73,8 +73,8 @@ The workflow:
 
 1. Installs Java 17 and the Android build-tools (34.0.0) and platform (34).
 2. Downloads the Godot 4.3-stable Linux binary and its export templates.
-3. Generates a debug keystore (sufficient for sideloading).
-4. Runs `godot --headless --import` and then `godot --headless --export-debug "Android"`.
+3. Generates a self-signed keystore (sufficient for sideloading, not for the Play Store).
+4. Runs `godot --headless --import` and then `godot --headless --export-release "Android"`.
 5. Uploads the APK as a workflow artifact and fails the run if the APK is missing or empty.
 
 The package id is `com.example.drivingsim`. Change `package/unique_name` in
