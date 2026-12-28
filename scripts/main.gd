@@ -14,6 +14,7 @@ var active := 0
 
 
 func _ready() -> void:
+	Engine.max_fps = 60
 	_setup_input_map()
 
 	env = Environment.new()
@@ -22,8 +23,7 @@ func _ready() -> void:
 	add_child(world_env)
 
 	sun = DirectionalLight3D.new()
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
+	sun.shadow_enabled = false  # real-time shadows are too costly on low-end phones
 	add_child(sun)
 
 	world = WorldBuilder.new()

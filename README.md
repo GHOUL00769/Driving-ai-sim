@@ -27,8 +27,8 @@ failed; open the run log to see the error.
   headlights switch on at night.
 - Procedural engine tone and weather ambience, so no audio assets are needed.
 - First-person and third-person cameras.
-- Low-end settings: Compatibility renderer (OpenGL ES 3), no MSAA, 1024 shadow map,
-  64-bit ARM only, and fog hides distant terrain.
+- Low-end settings: Compatibility renderer (OpenGL ES 3), no MSAA, real-time shadows off,
+  32-bit and 64-bit ARM, and fog hides distant terrain.
 
 ## Controls
 
@@ -87,7 +87,7 @@ The package id is `com.example.drivingsim`. Change `package/unique_name` in
 - **The map is one ring road.** Intersections, traffic, pedestrians and AI drivers are not
   implemented yet.
 - **Trees have no collision**, so you can drive through them.
-- **Only arm64 devices are supported** (almost all Android phones since about 2019).
+- **ARM phones only** (`armeabi-v7a` and `arm64-v8a`).
 - **Debug build only.** A Play Store release needs a release keystore (see below).
 
 ## Next steps
