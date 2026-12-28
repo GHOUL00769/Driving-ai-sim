@@ -1,50 +1,52 @@
 class_name HUD
 extends Control
-## Status readout plus on-screen touch controls. Multi-touch is tracked by hand
-## so holding GAS and steering at the same time works on phones.
+## Touch controls and dashboard readout. Every button and dial comes from one
+## generated texture atlas, so the whole interface batches into few draw calls.
+## Multi-touch is tracked by hand so GAS and steering work together.
 
 signal tapped(action: String)
 
 const HOLD_ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
 const TAP_ACTIONS := ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]
-const BUTTON_LABELS := {
-	"throttle": "GAS",
-	"brake": "BRAKE",
-	"steer_left": "LEFT",
-	"steer_right": "RIGHT",
-	"handbrake": "HAND",
-	"camera_toggle": "CAMERA",
-	"weather_cycle": "WEATHER",
-	"time_skip": "+3 HRS",
-	"switch_vehicle": "VEHICLE",
-	"quality_cycle": "GFX LOW",
-}
+const TILE := 128
+const ICONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake",
+	"camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle", "dial", "panel"]
+const ACCENT := {"throttle": Color(0.25, 0.85, 0.45), "brake": Color(0.95, 0.3, 0.25),
+	"handbrake": Color(1.0, 0.7, 0.2)}
 
 var quality_name := "LOW":
 	set(value):
 		quality_name = value
 		queue_redraw()
-var _info: Label
+
+var _atlas: ImageTexture
 var _touches: Dictionary = {}
+var _speed := 0
+var _title := ""
+var _status := ""
+var _fps := 0
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_info = Label.new()
-	_info.position = Vector2(20.0, 16.0)
-	_info.add_theme_font_size_override("font_size", 24)
-	_info.add_theme_color_override("font_color", Color.WHITE)
-	_info.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.8))
-	_info.add_theme_constant_override("shadow_offset_x", 2)
-	_info.add_theme_constant_override("shadow_offset_y", 2)
-	add_child(_info)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_atlas = _make_atlas()
 	resized.connect(queue_redraw)
 	queue_redraw()
 
 
 func update_info(kmh: float, vehicle: String, weather_name: String, clock: String, cam: String, place: String) -> void:
-	_info.text = "%d FPS  |  " % Engine.get_frames_per_second() + "%s  |  %d km/h  |  %s\n%s  |  %s  |  %s\nKeys: WASD/arrows, Space handbrake, C camera, R weather, T time, V vehicle" % [
-		vehicle, roundi(kmh), place, weather_name, clock, cam]
+	var speed := roundi(kmh)
+	var title := "%s   %s" % [place.to_upper(), clock]
+	var status := "%s · %s · %s" % [vehicle, weather_name, cam]
+	var fps := int(Engine.get_frames_per_second())
+	if speed == _speed and title == _title and status == _status and fps == _fps:
+		return
+	_speed = speed
+	_title = title
+	_status = status
+	_fps = fps
+	queue_redraw()
 
 
 func _input(event: InputEvent) -> void:
@@ -72,18 +74,18 @@ func _input(event: InputEvent) -> void:
 func _rects() -> Dictionary:
 	var w := size.x
 	var h := size.y
-	return {
-		"steer_left": Rect2(20.0, h - 170.0, 140.0, 140.0),
-		"steer_right": Rect2(175.0, h - 170.0, 140.0, 140.0),
-		"brake": Rect2(w - 335.0, h - 170.0, 150.0, 150.0),
-		"throttle": Rect2(w - 170.0, h - 170.0, 150.0, 150.0),
-		"handbrake": Rect2(w - 170.0, h - 330.0, 150.0, 140.0),
-		"camera_toggle": Rect2(w - 170.0, 20.0, 150.0, 60.0),
-		"weather_cycle": Rect2(w - 170.0, 90.0, 150.0, 60.0),
-		"time_skip": Rect2(w - 170.0, 160.0, 150.0, 60.0),
-		"switch_vehicle": Rect2(w - 170.0, 230.0, 150.0, 60.0),
-		"quality_cycle": Rect2(w - 330.0, 20.0, 150.0, 60.0),
+	var out := {
+		"steer_left": Rect2(30.0, h - 180.0, 150.0, 150.0),
+		"steer_right": Rect2(205.0, h - 180.0, 150.0, 150.0),
+		"brake": Rect2(w - 345.0, h - 170.0, 140.0, 140.0),
+		"throttle": Rect2(w - 185.0, h - 200.0, 170.0, 170.0),
+		"handbrake": Rect2(w - 155.0, h - 325.0, 110.0, 110.0),
 	}
+	var x := w - 100.0
+	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
+		out[action] = Rect2(x, 18.0, 82.0, 82.0)
+		x -= 96.0
+	return out
 
 
 func _action_at(pos: Vector2) -> String:
@@ -94,12 +96,106 @@ func _action_at(pos: Vector2) -> String:
 	return ""
 
 
+func _tile(name_: String) -> Rect2:
+	var i := ICONS.find(name_)
+	return Rect2((i % 4) * TILE, (i / 4) * TILE, TILE, TILE)
+
+
 func _draw() -> void:
 	var rects := _rects()
+	var dial := Rect2(size.x * 0.5 - 90.0, size.y - 190.0, 180.0, 180.0)
+	# All atlas quads first, then all text, so each batches together.
+	draw_texture_rect_region(_atlas, Rect2(14.0, 14.0, 330.0, 92.0), _tile("panel"))
+	draw_texture_rect_region(_atlas, dial, _tile("dial"))
 	for action in rects:
-		var rect: Rect2 = rects[action]
 		var pressed := _touches.values().has(action)
-		draw_rect(rect, Color(1.0, 1.0, 1.0, 0.35 if pressed else 0.15), true)
-		draw_rect(rect, Color(1.0, 1.0, 1.0, 0.6), false, 2.0)
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(0.0, rect.size.y * 0.55),
-			("GFX " + quality_name) if action == "quality_cycle" else BUTTON_LABELS[action], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 20, Color(1.0, 1.0, 1.0, 0.9))
+		var tint: Color = ACCENT.get(action, Color.WHITE)
+		var rect: Rect2 = rects[action]
+		if pressed:
+			rect = rect.grow(-5.0)
+		draw_texture_rect_region(_atlas, rect, _tile(action), Color(tint, 1.0 if pressed else 0.72))
+	var font := ThemeDB.fallback_font
+	draw_string(font, Vector2(28.0, 48.0), _title, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 26)
+	draw_string(font, Vector2(28.0, 76.0), _status, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 17, Color(0.8, 0.85, 0.9))
+	draw_string(font, Vector2(28.0, 98.0), "%d FPS" % _fps, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 0.9, 0.6))
+	draw_string(font, dial.position + Vector2(0.0, 102.0), str(_speed), HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 56)
+	draw_string(font, dial.position + Vector2(0.0, 132.0), "km/h", HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 18,
+		Color(0.75, 0.8, 0.85))
+	var q: Rect2 = rects["quality_cycle"]
+	draw_string(font, q.position + Vector2(0.0, q.size.y + 18.0), quality_name, HORIZONTAL_ALIGNMENT_CENTER,
+		q.size.x, 14)
+
+
+func _make_atlas() -> ImageTexture:
+	var img := Image.create(TILE * 4, TILE * 3, false, Image.FORMAT_RGBA8)
+	for index in ICONS.size():
+		var icon: String = ICONS[index]
+		var origin := Vector2i((index % 4) * TILE, (index / 4) * TILE)
+		for y in TILE:
+			for x in TILE:
+				var p := (Vector2(x + 0.5, y + 0.5) / TILE - Vector2(0.5, 0.5)) * 2.0
+				img.set_pixel(origin.x + x, origin.y + y, _pixel(icon, p))
+	return ImageTexture.create_from_image(img)
+
+
+## Colour of one atlas pixel; p runs from -1 to 1 across the tile.
+func _pixel(icon: String, p: Vector2) -> Color:
+	var glass := Color(0.04, 0.06, 0.09, 0.62)
+	if icon == "panel":
+		var q := Vector2(maxf(absf(p.x) - 0.9, 0.0), maxf(absf(p.y) - 0.72, 0.0) * 0.4)
+		return Color(glass, glass.a * clampf((0.1 - q.length()) * 40.0, 0.0, 1.0))
+	var r := p.length()
+	if r > 0.98:
+		return Color(0, 0, 0, 0)
+	if icon == "dial":
+		var deg := rad_to_deg(atan2(p.y, p.x))
+		if r > 0.78 and r < 0.9 and not (deg > 50.0 and deg < 130.0):
+			return Color(0.95, 0.97, 1.0, 0.95 if fposmod(deg, 15.0) < 4.0 else 0.3)
+		return glass
+	if r > 0.88:
+		return Color(1, 1, 1, clampf((0.98 - r) * 30.0, 0.0, 0.9))
+	return Color(1, 1, 1, 1.0) if _icon_covers(icon, p) else Color(glass, 0.5)
+
+
+func _icon_covers(icon: String, p: Vector2) -> bool:
+	var ax := absf(p.x)
+	var ay := absf(p.y)
+	match icon:
+		"steer_left":
+			return p.x > -0.5 and p.x < 0.3 and ay < (p.x + 0.5) * 0.65
+		"steer_right":
+			return p.x < 0.5 and p.x > -0.3 and ay < (0.5 - p.x) * 0.65
+		"throttle":                       # accelerator pedal
+			return ax < 0.2 and ay < 0.52 and fposmod(p.y + 0.52, 0.26) < 0.19
+		"brake":                          # wide brake pedal
+			return ax < 0.45 and ay < 0.3 and fposmod(p.x + 0.45, 0.22) < 0.16
+		"handbrake":                      # (P) in a ring
+			var ring := absf(p.length() - 0.55) < 0.07
+			var stem := p.x > -0.22 and p.x < -0.07 and ay < 0.34
+			var bowl := p.x >= -0.07 and absf(Vector2(p.x + 0.02, p.y + 0.12).length() - 0.17) < 0.07
+			return ring or stem or bowl
+		"camera_toggle":
+			var body := ax < 0.55 and p.y > -0.25 and p.y < 0.4
+			var bump := ax < 0.22 and p.y > -0.42 and p.y <= -0.25
+			var lens := Vector2(p.x, p.y - 0.07).length()
+			return (body or bump) and not (lens > 0.14 and lens < 0.24)
+		"weather_cycle":                  # cloud with rain
+			var cloud := Vector2(p.x + 0.22, p.y - 0.0).length() < 0.24 or Vector2(p.x - 0.05, p.y + 0.18).length() < 0.32 \
+				or Vector2(p.x - 0.3, p.y - 0.02).length() < 0.22 or (ax < 0.34 and p.y > 0.0 and p.y < 0.22)
+			var rain := p.y > 0.32 and p.y < 0.55 and fposmod(p.x + p.y * 0.5 + 0.05, 0.28) < 0.08 and ax < 0.45
+			return cloud or rain
+		"time_skip":                      # clock
+			var rim := absf(p.length() - 0.55) < 0.07
+			return rim or (ax < 0.06 and p.y < 0.06 and p.y > -0.4) or (ay < 0.06 and p.x > 0.0 and p.x < 0.32)
+		"switch_vehicle":                 # car side view
+			var body := ax < 0.62 and p.y > -0.05 and p.y < 0.25
+			var roof := ax < 0.32 - (p.y + 0.3) * -0.4 and p.y > -0.32 and p.y <= -0.05
+			var wheel := Vector2(ax - 0.36, p.y - 0.28).length() < 0.16
+			return body or roof or wheel
+		"quality_cycle":                  # three settings sliders
+			for k in 3:
+				var y := -0.32 + k * 0.32
+				var knob: float = [0.2, -0.25, 0.05][k]
+				if (ax < 0.52 and absf(p.y - y) < 0.035) or Vector2(p.x - knob, p.y - y).length() < 0.11:
+					return true
+	return false
