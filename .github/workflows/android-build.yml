@@ -132,6 +132,13 @@ jobs:
           code=${PIPESTATUS[0]}
           grep -q "RESULT failures=0" /tmp/world.log && [ "$code" = 0 ] && ! grep -q "SCRIPT ERROR" /tmp/world.log
 
+      - name: Smoothness tests (camera and streaming)
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          timeout 250 "$HOME/godot/godot" --headless --path . --fixed-fps 30 --script res://tests/smooth_test.gd 2>&1 | tee /tmp/smooth.log
+          grep -q "RESULT failures=0" /tmp/smooth.log && ! grep -q "SCRIPT ERROR" /tmp/smooth.log
+
       - name: Benchmark (software rendering, phone resolution)
         timeout-minutes: 5
         continue-on-error: true

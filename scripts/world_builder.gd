@@ -37,6 +37,8 @@ var chunks := {}              # Vector2i -> Node3D
 var _far_material: ShaderMaterial
 var _far_mesh: ArrayMesh
 var _far_arrays: Array
+var _far_rows: Array[PackedInt32Array] = []
+var _parts: Array = []          # [chunk node, data, group] still to be uploaded
 var _hole := Rect2i()           # in chunk coordinates
 var _lite := false
 var _full_shaders := {}
@@ -178,10 +180,6 @@ func update(pos: Vector3) -> void:
 				_queue.append(c + Vector2i(dx, dz))
 		_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 			return (a - c).length_squared() < (b - c).length_squared())
-		for key in chunks.keys():
-			if maxi(absi(key.x - c.x), absi(key.y - c.y)) > KEEP:
-				chunks[key].queue_free()
-				chunks.erase(key)
 
 	# The 3 x 3 block under the vehicle must exist now, whatever the cost.
 	for dz in range(-1, 2):
@@ -193,11 +191,25 @@ func update(pos: Vector3) -> void:
 				else:
 					_add_chunk(ChunkBuilder.generate(data, key, _scenery.shapes))
 
-	# Outer ring: generate in the background, add at most one chunk per frame.
+	# At most one piece of streaming work per frame: add a finished chunk,
+	# upload one scenery mesh, or free one distant chunk.
+	var worked := false
 	for key in _tasks.keys():
 		if WorkerThreadPool.is_task_completed(_tasks[key]):
-			_finish(key)
+			_finish(key, true)
+			worked = true
 			break
+	while not worked and not _parts.is_empty():
+		var part: Array = _parts.pop_front()
+		if is_instance_valid(part[0]):
+			_add_group(part[0], part[1], part[2])
+			worked = true
+	if not worked:
+		for key in chunks.keys():
+			if maxi(absi(key.x - c.x), absi(key.y - c.y)) > KEEP:
+				chunks[key].queue_free()
+				chunks.erase(key)
+				break
 	for key in _queue:
 		if _tasks.size() >= 2:
 			break
@@ -213,7 +225,7 @@ func _generate_task(key: Vector2i) -> void:
 	_mutex.unlock()
 
 
-func _finish(key: Vector2i) -> void:
+func _finish(key: Vector2i, spread := false) -> void:
 	WorkerThreadPool.wait_for_task_completion(_tasks[key])
 	_tasks.erase(key)
 	_mutex.lock()
@@ -221,7 +233,7 @@ func _finish(key: Vector2i) -> void:
 	_results.erase(key)
 	_mutex.unlock()
 	if maxi(absi(key.x - _centre.x), absi(key.y - _centre.y)) <= KEEP:
-		_add_chunk(result)
+		_add_chunk(result, spread)
 
 
 func _exit_tree() -> void:
@@ -247,34 +259,38 @@ func _update_hole(c: Vector2i) -> void:
 	_index_far()
 
 
+## Whole rows are copied natively; a GDScript loop over every cell was slow
+## enough on a phone to be felt each time a new area loaded.
 func _index_far() -> void:
 	var n := int(WorldData.HALF * 2.0 / FAR_CELL) + 1
+	if _far_rows.is_empty():
+		for j in n - 1:
+			var row := PackedInt32Array()
+			for i in n - 1:
+				var a := j * n + i
+				row.append_array([a, a + 1, a + n + 1, a, a + n + 1, a + n])
+			_far_rows.append(row)
 	var per_chunk := int(ChunkBuilder.SIZE / FAR_CELL)
-	var offset := int(WorldData.HALF / FAR_CELL)
-	var lo := _hole.position * per_chunk + Vector2i(offset, offset)
-	var hi := _hole.end * per_chunk + Vector2i(offset, offset)
+	var offset := Vector2i.ONE * int(WorldData.HALF / FAR_CELL)
+	var limit := Vector2i.ONE * (n - 1)
+	var lo := (_hole.position * per_chunk + offset).clamp(Vector2i.ZERO, limit)
+	var hi := (_hole.end * per_chunk + offset).clamp(Vector2i.ZERO, limit)
 	var indices := PackedInt32Array()
-	indices.resize((n - 1) * (n - 1) * 6)
-	var at := 0
 	for j in n - 1:
-		for i in n - 1:
-			if i >= lo.x and i < hi.x and j >= lo.y and j < hi.y:
-				continue
-			var a := j * n + i
-			indices[at] = a
-			indices[at + 1] = a + 1
-			indices[at + 2] = a + n + 1
-			indices[at + 3] = a
-			indices[at + 4] = a + n + 1
-			indices[at + 5] = a + n
-			at += 6
-	indices.resize(at)
+		var row: PackedInt32Array = _far_rows[j]
+		if j >= lo.y and j < hi.y:
+			indices.append_array(row.slice(0, lo.x * 6))
+			indices.append_array(row.slice(hi.x * 6))
+		else:
+			indices.append_array(row)
 	_far_arrays[Mesh.ARRAY_INDEX] = indices
 	_far_mesh.clear_surfaces()
 	_far_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _far_arrays)
 
 
-func _add_chunk(d: Dictionary) -> void:
+## Ground, road and collision appear at once. With `spread`, scenery follows
+## one mesh per frame so no single frame pays for the whole chunk.
+func _add_chunk(d: Dictionary, spread := false) -> void:
 	var node := Node3D.new()
 	var t: Array = d.terrain
 	_add_mesh(node, _array_mesh(t[0], t[1], t[2], t[3]), ground_material)
@@ -309,20 +325,26 @@ func _add_chunk(d: Dictionary) -> void:
 		body.add_child(shape)
 	node.add_child(body)
 
-	for group in ["props", "detail", "buildings"]:
-		if not d.has(group):
-			continue
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, d[group])
-		var mi := _add_mesh(node, mesh, _scenery.materials["window" if group == "buildings" else "solid"])
-		mi.name = group
-		mi.position = d.origin
-		if group == "detail":
-			mi.visibility_range_end = detail_range
-
 	add_child(node)
 	chunks[d.coord] = node
 	_show_glow(node)
+	for group in ["props", "buildings", "detail"]:
+		if not d.has(group):
+			continue
+		if spread:
+			_parts.append([node, d, group])
+		else:
+			_add_group(node, d, group)
+
+
+func _add_group(node: Node3D, d: Dictionary, group: String) -> void:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, d[group])
+	var mi := _add_mesh(node, mesh, _scenery.materials["window" if group == "buildings" else "solid"])
+	mi.name = group
+	mi.position = d.origin
+	if group == "detail":
+		mi.visibility_range_end = detail_range
 
 
 func _add_mesh(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:

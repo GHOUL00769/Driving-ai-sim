@@ -8,6 +8,8 @@ var fp_anchor: Node3D
 var tp_anchor: Node3D
 var look_node: Node3D
 var _snap := true
+var _offset := Vector3.ZERO
+var _reach := 1.0
 
 
 func snap() -> void:
@@ -22,17 +24,24 @@ func _process(delta: float) -> void:
 		global_transform = fp_anchor.global_transform
 	else:
 		fov = 62.0
-		var weight := 1.0 if _snap else clampf(delta * 6.0, 0.0, 1.0)
+		# Smooth only the offset from the vehicle, never the world position: a
+		# trailing distance that changes with frame time shows up as shaking.
+		if look_node == null:
+			return
+		var at := look_node.global_position
+		var weight := 1.0 if _snap else 1.0 - exp(-7.0 * delta)
 		_snap = false
-		var pos := global_position.lerp(tp_anchor.global_position, weight)
-		# One physics ray keeps the camera out of hillsides and buildings.
-		if look_node != null:
-			var from := look_node.global_position + Vector3.UP * 1.0
-			var query := PhysicsRayQueryParameters3D.create(from, pos)
-			query.exclude = [(look_node as CollisionObject3D).get_rid()]
-			var hit := get_world_3d().direct_space_state.intersect_ray(query)
-			if not hit.is_empty():
-				pos = from.lerp(hit.position, 0.9)
-		global_position = pos
-		if look_node != null:
-			look_at(look_node.global_position + Vector3.UP * 0.7, Vector3.UP)
+		_offset = _offset.lerp(tp_anchor.global_position - at, weight)
+		var pos := at + _offset
+		# One physics ray keeps the camera out of hillsides and buildings. Pull in
+		# at once, but ease back out so passing a post does not make it jump.
+		var from := at + Vector3.UP * 1.0
+		var query := PhysicsRayQueryParameters3D.create(from, pos)
+		query.exclude = [(look_node as CollisionObject3D).get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		var allowed := 1.0
+		if not hit.is_empty():
+			allowed = 0.9 * from.distance_to(hit.position) / maxf(from.distance_to(pos), 0.01)
+		_reach = allowed if allowed < _reach or weight >= 1.0 else move_toward(_reach, allowed, delta * 1.5)
+		global_position = from.lerp(pos, _reach)
+		look_at(at + Vector3.UP * 0.7, Vector3.UP)
