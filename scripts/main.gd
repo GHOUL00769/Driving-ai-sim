@@ -54,10 +54,11 @@ func _ready() -> void:
 
 	weather = WeatherSystem.new()
 	add_child(weather)
-	weather.setup(env, world, world.road_material, camera)
+	weather.setup(env, world, camera)
 
 	day_night = DayNightCycle.new()
 	add_child(day_night)
+	day_night.lighting_changed.connect(world.set_lighting)
 	day_night.setup(env, sun)
 	day_night.night_changed.connect(_on_night_changed)
 
@@ -85,6 +86,12 @@ func _process(delta: float) -> void:
 	if _hud_wait > 0.0:
 		return
 	_hud_wait = 0.2
+	vehicles[0].surface_grip = weather.grip()
+	# Morning mist over the forest and lake; thicker fog there on foggy days.
+	var area := world.data.region(v.global_position.x, v.global_position.z)
+	var damp := area == "Forest" or area == "Lake"
+	var morning := clampf(1.0 - absf(day_night.hour - 6.8) / 2.2, 0.0, 1.0)
+	weather.mist = (0.007 * morning + (0.007 if weather.kind == WeatherSystem.Kind.FOG else 0.0)) if damp else 0.0
 	hud.update_info(
 		v.get_speed_kmh(),
 		v.display_name,
@@ -108,8 +115,7 @@ func _on_tap(action: String) -> void:
 		"weather_cycle":
 			weather.cycle()
 		"time_skip":
-			day_night.hour = fposmod(day_night.hour + 3.0, 24.0)
-			day_night.refresh()
+			day_night.next_preset()
 		"quality_cycle":
 			_apply_quality((quality + 1) % 3)
 			GraphicsSettings.save_level(quality)
@@ -122,7 +128,8 @@ func _apply_quality(level: int) -> void:
 	get_viewport().scaling_3d_scale = GraphicsSettings.SCALE[level]
 	world.set_detail_range(GraphicsSettings.DETAIL_RANGE[level])
 	weather.set_particle_ratio(GraphicsSettings.PARTICLES[level])
-	vehicles[0].set_headlight_count(GraphicsSettings.HEADLIGHTS[level])
+	for v in vehicles:
+		v.set_headlight_count(GraphicsSettings.HEADLIGHTS[level])
 	camera.far = GraphicsSettings.VIEW[level]
 	sun.shadow_enabled = GraphicsSettings.SHADOWS[level]
 	hud.quality_name = GraphicsSettings.NAMES[level]

@@ -17,14 +17,12 @@ class Shape:
 
 
 func _init() -> void:
-	var solid := StandardMaterial3D.new()
-	solid.vertex_color_use_as_albedo = true
-	solid.vertex_color_is_srgb = true
-	solid.roughness = 0.9
+	var solid := ShaderMaterial.new()
+	solid.shader = preload("res://scripts/solid.gdshader")
 	materials.solid = solid
-	var window := solid.duplicate() as StandardMaterial3D
-	window.albedo_texture = _window_texture()
-	window.roughness = 0.5
+	var window := ShaderMaterial.new()
+	window.shader = preload("res://scripts/window.gdshader")
+	window.set_shader_parameter("tex", _window_texture())
 	materials.window = window
 
 	var trunk := Color(0.32, 0.23, 0.15)
@@ -53,7 +51,7 @@ func _init() -> void:
 		[_box(Vector3(0.7, 2.0, 0.7)), Vector3(2.0, 5.2, 0), Color(0.45, 0.22, 0.17)],
 		[_box(Vector3(1.1, 2.0, 0.1)), Vector3(-1.6, 1.0, 3.02), trunk],
 		[_box(Vector3(2.0, 1.2, 0.1)), Vector3(1.4, 1.9, 3.02), Color(0.93, 0.93, 0.9)],
-		[_box(Vector3(1.8, 1.0, 0.12)), Vector3(1.4, 1.9, 3.02), Color(0.25, 0.36, 0.47)]])
+		[_box(Vector3(1.8, 1.0, 0.12)), Vector3(1.4, 1.9, 3.02), Color(0.25, 0.36, 0.47, 0.5)]])
 	meshes.bush = _combine([[_ball(0.9, 1.2), Vector3(0, 0.45, 0), Color(0.24, 0.40, 0.15)]])
 	meshes.rock = _combine([[_ball(1.3, 1.7), Vector3(0, 0.35, 0), Color(0.45, 0.43, 0.40)]])
 	meshes.hay = _combine([[_cyl(0.8, 0.8, 1.3, 8), Vector3(0, 0.8, 0), Color(0.80, 0.68, 0.32),
@@ -66,14 +64,14 @@ func _init() -> void:
 	meshes.lamp = _combine([
 		[_cyl(0.09, 0.13, 6.0, 5), Vector3(0, 3.0, 0), Color(0.3, 0.32, 0.35)],
 		[_box(Vector3(1.4, 0.1, 0.1)), Vector3(0.7, 6.0, 0), Color(0.3, 0.32, 0.35)],
-		[_box(Vector3(0.45, 0.16, 0.28)), Vector3(1.3, 5.9, 0), Color(1.0, 0.93, 0.7)]])
+		[_box(Vector3(0.45, 0.16, 0.28)), Vector3(1.3, 5.9, 0), Color(1.0, 0.93, 0.7, 0.5)]])
 	meshes.house = _combine([
 		[_box(Vector3(8.0, 4.0, 7.0)), Vector3(0, 2.0, 0), Color(0.93, 0.88, 0.78)],
 		[_roof(Vector3(9.0, 2.8, 7.8)), Vector3(0, 5.4, 0), Color(0.60, 0.24, 0.17)],
 		[_box(Vector3(0.8, 2.2, 0.8)), Vector3(-2.6, 5.6, 0), Color(0.45, 0.22, 0.17)],
 		[_box(Vector3(1.2, 2.2, 0.1)), Vector3(0, 1.1, 3.52), trunk],
-		[_box(Vector3(1.4, 1.1, 0.1)), Vector3(-2.4, 2.2, 3.52), Color(0.25, 0.35, 0.45)],
-		[_box(Vector3(1.4, 1.1, 0.1)), Vector3(2.4, 2.2, 3.52), Color(0.25, 0.35, 0.45)]])
+		[_box(Vector3(1.4, 1.1, 0.1)), Vector3(-2.4, 2.2, 3.52), Color(0.25, 0.35, 0.45, 0.5)],
+		[_box(Vector3(1.4, 1.1, 0.1)), Vector3(2.4, 2.2, 3.52), Color(0.25, 0.35, 0.45, 0.5)]])
 	# City blocks of three sizes, so window spacing stays correct.
 	var sizes := [Vector3(16, 14, 14), Vector3(18, 26, 16), Vector3(14, 44, 14)]
 	var tints := [Color(0.86, 0.72, 0.60), Color(0.72, 0.76, 0.80), Color(0.60, 0.70, 0.82)]

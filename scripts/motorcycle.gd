@@ -22,6 +22,9 @@ var _fwd_speed := 0.0
 var _rpm := 0.0
 var _lean: Node3D
 var _headlight: SpotLight3D
+var _beam: MeshInstance3D
+var _real_light := true
+var _lights_on := false
 
 
 func _ready() -> void:
@@ -45,7 +48,11 @@ func _ready() -> void:
 	_headlight.light_energy = 3.0
 	_headlight.shadow_enabled = false
 	_headlight.visible = false
+	_headlight.rotation.x = -0.1
 	_lean.add_child(_headlight)
+	_beam = MeshKit.headlight_beam(Vector2(5.0, 16.0))
+	_beam.position = Vector3(0.0, 0.14, -9.0)
+	add_child(_beam)
 
 	fp_marker = Marker3D.new()
 	fp_marker.position = Vector3(0.0, 1.42, 0.14)
@@ -106,7 +113,14 @@ func set_controlled(on: bool) -> void:
 
 
 func set_headlights(on: bool) -> void:
-	_headlight.visible = on
+	_lights_on = on
+	_headlight.visible = on and _real_light
+	_beam.visible = on
+
+
+func set_headlight_count(count: int) -> void:
+	_real_light = count > 0
+	set_headlights(_lights_on)
 
 
 func get_speed_kmh() -> float:

@@ -21,8 +21,8 @@ failed; open the run log to see the error.
   (speed-dependent steering, body lean).
 - Free-roam world: about 8 km across with a city, four villages, farmland, forest, a lake and a
   mountain pass, joined by roads. Terrain streams in as 200 m chunks.
-- Weather: sunny, rain, snow and fog. Rain and snow are GPU particles, fog density changes,
-  the ground tint changes, and road grip changes when it rains.
+- Weather: sunny, cloudy, rain, snow and fog. The car has less grip in rain and snow. Rain and snow are GPU particles, fog density changes,
+  the ground and road surfaces change.
 - Day/night cycle: the sun moves across the sky, the sky and ambient light change, and
   headlights switch on at night.
 - Procedural engine tone and weather ambience, so no audio assets are needed.
@@ -40,7 +40,7 @@ failed; open the run log to see the error.
 | Handbrake | HAND button | Space |
 | Camera | CAMERA button | C |
 | Weather | WEATHER button | R |
-| Skip 3 hours | +3 HRS button | T |
+| Next time of day | TIME button | T |
 | Switch vehicle | VEHICLE button | V |
 | Graphics Low / Medium / High | GFX button | G |
 

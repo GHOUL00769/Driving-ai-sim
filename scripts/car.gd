@@ -20,6 +20,8 @@ var engine_sound: EngineSound
 var _controlled := false
 var _model: CarModel
 var headlight_count := 2
+var surface_grip := 1.0      # set from the weather
+var _beam: MeshInstance3D
 var _lights_on := false
 var _headlights: Array[SpotLight3D] = []
 var _rear_wheels: Array[VehicleWheel3D] = []
@@ -73,7 +75,7 @@ func _physics_process(delta: float) -> void:
 	elif _reversing:
 		drive = ENGINE_FORCE * 0.5 * brake_in
 	elif brake_down:
-		braking = BRAKE_FORCE * brake_in
+		braking = BRAKE_FORCE * brake_in * surface_grip
 	else:
 		var limiter := clampf(1.0 - speed / MAX_SPEED, 0.0, 1.0)
 		drive = -ENGINE_FORCE * throttle * limiter
@@ -81,7 +83,7 @@ func _physics_process(delta: float) -> void:
 	brake = braking
 
 	for wheel in _rear_wheels:
-		wheel.wheel_friction_slip = lerpf(GRIP_NORMAL, GRIP_HANDBRAKE, hand)
+		wheel.wheel_friction_slip = lerpf(GRIP_NORMAL * surface_grip * surface_grip, GRIP_HANDBRAKE, hand)
 		if hand > 0.0:
 			wheel.brake = HANDBRAKE_FORCE * hand
 
@@ -102,6 +104,7 @@ func set_controlled(on: bool) -> void:
 
 func set_headlights(on: bool) -> void:
 	_lights_on = on
+	_beam.visible = on
 	for i in _headlights.size():
 		_headlights[i].visible = on and i < headlight_count
 		# A single light sits in the middle and covers both lamps.
@@ -151,13 +154,18 @@ func _build_lights_and_markers() -> void:
 	for x in [-0.6, 0.6]:
 		var light := SpotLight3D.new()
 		light.position = Vector3(x, -0.1, -2.25)
-		light.spot_range = 60.0
+		light.rotation.x = -0.1
+		light.spot_range = 70.0
 		light.spot_angle = 28.0
-		light.light_energy = 3.0
+		light.light_energy = 4.0
 		light.shadow_enabled = false
 		light.visible = false
 		add_child(light)
 		_headlights.append(light)
+
+	_beam = MeshKit.headlight_beam(Vector2(9.0, 20.0))
+	_beam.position = Vector3(0.0, -0.56, -12.0)
+	add_child(_beam)
 
 	fp_marker = Marker3D.new()
 	fp_marker.position = Vector3(-0.38, 0.52, 0.14)

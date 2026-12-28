@@ -30,7 +30,9 @@ void fragment() {
 var data: WorldData
 var focus: Node3D
 var ground_material: ShaderMaterial
-var road_material: StandardMaterial3D
+var road_material: ShaderMaterial
+var glow_material: ShaderMaterial
+var streak_material: ShaderMaterial
 var chunks := {}              # Vector2i -> Node3D
 
 var _far_material: ShaderMaterial
@@ -41,6 +43,8 @@ var _results := {}            # Vector2i -> data, guarded by _mutex
 var _mutex := Mutex.new()
 var _centre := Vector2i(99999, 99999)
 var _queue: Array[Vector2i] = []
+var _night := 0.0
+var _wet := 0.0
 
 
 func build() -> void:
@@ -55,12 +59,12 @@ func build() -> void:
 	var grain := Textures.noise(128, 0.15, 0.85, 0.06, 3)
 	ground_material.set_shader_parameter("detail", grain)
 	_far_material.set_shader_parameter("detail", grain)
-	road_material = StandardMaterial3D.new()
-	road_material.vertex_color_use_as_albedo = true
-	road_material.vertex_color_is_srgb = true
-	road_material.albedo_texture = Textures.noise(128, 0.62, 1.0, 0.19, 21)
-	road_material.roughness = 0.85
-	road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	road_material = ShaderMaterial.new()
+	road_material.shader = preload("res://scripts/road.gdshader")
+	road_material.set_shader_parameter("grain", Textures.noise(128, 0.62, 1.0, 0.19, 21))
+	glow_material = ShaderMaterial.new()
+	glow_material.shader = preload("res://scripts/glow.gdshader")
+	streak_material = glow_material.duplicate()
 	_build_far()
 	_build_water()
 	_build_signs()
@@ -87,6 +91,40 @@ func set_ground(snow: float, dim: float) -> void:
 	for m in [ground_material, _far_material]:
 		m.set_shader_parameter("snow", snow)
 		m.set_shader_parameter("dim", dim)
+	for kind in ["solid", "window"]:
+		_scenery.materials[kind].set_shader_parameter("snow", snow)
+	road_material.set_shader_parameter("snow", snow)
+
+
+func set_wet(wet: float) -> void:
+	_wet = wet
+	road_material.set_shader_parameter("wet", wet)
+	_update_glow()
+
+
+## Called by the day/night cycle: lit windows, lamp pools and wet sky colour.
+func set_lighting(sky_light: Color, night: float) -> void:
+	_night = night
+	road_material.set_shader_parameter("sky_light", Vector3(sky_light.r, sky_light.g, sky_light.b))
+	for kind in ["solid", "window"]:
+		_scenery.materials[kind].set_shader_parameter("night", night)
+	_update_glow()
+
+
+func _update_glow() -> void:
+	glow_material.set_shader_parameter("strength", 0.55 * _night)
+	streak_material.set_shader_parameter("strength", 0.6 * _night * _wet)
+	for node in chunks.values():
+		_show_glow(node)
+
+
+func _show_glow(node: Node3D) -> void:
+	var glow: MeshInstance3D = node.get_node_or_null("glow")
+	if glow != null:
+		glow.visible = _night > 0.02
+	var streak: MeshInstance3D = node.get_node_or_null("streak")
+	if streak != null:
+		streak.visible = _night > 0.02 and _wet > 0.05
 
 
 func _process(_delta: float) -> void:
@@ -180,6 +218,18 @@ func _add_chunk(d: Dictionary) -> void:
 	if not d.road.is_empty():
 		_add_mesh(node, _flat_mesh(d.road, d.road_colors, d.road_uvs), road_material)
 
+	for kind in ["glow", "streak"]:
+		if not d.has(kind):
+			continue
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = d[kind][0]
+		a[Mesh.ARRAY_TEX_UV] = d[kind][1]
+		var quads := ArrayMesh.new()
+		quads.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		var mi := _add_mesh(node, quads, glow_material if kind == "glow" else streak_material)
+		mi.name = kind
+
 	var body := StaticBody3D.new()
 	var ground := ConcavePolygonShape3D.new()
 	ground.backface_collision = true
@@ -209,6 +259,7 @@ func _add_chunk(d: Dictionary) -> void:
 
 	add_child(node)
 	chunks[d.coord] = node
+	_show_glow(node)
 
 
 func _add_mesh(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:

@@ -102,6 +102,22 @@ static func material(roughness: float, metallic := 0.0, unshaded := false) -> St
 	return m
 
 
+## Cheap visible beam on the road ahead. Hidden until the lights are on.
+static func headlight_beam(size: Vector2) -> MeshInstance3D:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/glow.gdshader")
+	m.set_shader_parameter("color", Color(1.0, 0.93, 0.75))
+	m.set_shader_parameter("strength", 0.3)
+	m.set_shader_parameter("cone", 1.0)
+	var plane := PlaneMesh.new()
+	plane.size = size
+	plane.material = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	mi.visible = false
+	return mi
+
+
 ## Soft dark patch that grounds a vehicle without real-time shadows.
 static func blob_shadow(size: Vector2) -> MeshInstance3D:
 	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)

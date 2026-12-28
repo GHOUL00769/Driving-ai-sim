@@ -1,39 +1,41 @@
 class_name WeatherSystem
 extends Node3D
-## Sunny, rain, snow and fog. Each state tunes fog, sun strength, ground tint,
-## road grip and ambience. Changes are blended over time, not switched abruptly.
+## Sunny, cloudy, rain, snow and fog. Each state tunes fog, sun strength, ground
+## and road surface, grip and ambience. Changes are blended over time, not switched abruptly.
 
-enum Kind { SUNNY, RAIN, SNOW, FOG }
+enum Kind { SUNNY, CLOUDY, RAIN, SNOW, FOG }
 
 signal changed(kind: int)
 
-const KIND_NAMES := ["Sunny", "Rain", "Snow", "Fog"]
-const FOG_DENSITY := [0.0006, 0.0028, 0.0035, 0.016]
-const SUN_MULT := [1.0, 0.45, 0.6, 0.5]
-const DARKNESS := [0.0, 0.45, 0.3, 0.3]
-const AMBIENCE := [0.0, 0.8, 0.2, 0.1]
+const KIND_NAMES := ["Sunny", "Cloudy", "Rain", "Snow", "Fog"]
+const FOG_DENSITY := [0.0006, 0.0011, 0.0028, 0.0035, 0.016]
+const SUN_MULT := [1.0, 0.65, 0.45, 0.6, 0.5]
+const DARKNESS := [0.0, 0.25, 0.45, 0.3, 0.3]
+const AMBIENCE := [0.0, 0.05, 0.8, 0.2, 0.1]
+const GRIP := [1.0, 1.0, 0.75, 0.55, 0.9]     # car tyre grip
 
 var kind: int = Kind.SUNNY
 var follow: Node3D
-var ground_snow := [0.0, 0.0, 1.0, 0.0]
-var ground_dim := [1.0, 0.72, 1.0, 0.9]
-var road_roughness := [0.85, 0.2, 0.9, 0.8]
+var ground_snow := [0.0, 0.0, 0.0, 1.0, 0.0]
+var ground_dim := [1.0, 0.93, 0.72, 1.0, 0.9]
+var road_wet := [0.0, 0.0, 1.0, 0.15, 0.35]
+var mist := 0.0               # extra local fog (forest and lake mornings)
 
 var _env: Environment
 var _world: WorldBuilder
 var _snow_amount := 0.0
 var _dim := 1.0
-var _road: StandardMaterial3D
+var _wet := 0.0
+var _fog := 0.0
 var _rain: GPUParticles3D
 var _snow: GPUParticles3D
 var _ambience: AmbienceSound
 var _sun_mult := 1.0
 
 
-func setup(env: Environment, world: WorldBuilder, road: StandardMaterial3D, follow_node: Node3D) -> void:
+func setup(env: Environment, world: WorldBuilder, follow_node: Node3D) -> void:
 	_env = env
 	_world = world
-	_road = road
 	follow = follow_node
 
 	_rain = _make_rain()
@@ -43,11 +45,13 @@ func setup(env: Environment, world: WorldBuilder, road: StandardMaterial3D, foll
 	_ambience = AmbienceSound.new()
 	add_child(_ambience)
 
-	_env.fog_density = FOG_DENSITY[kind]
+	_fog = FOG_DENSITY[kind]
+	_env.fog_density = _fog
 	_snow_amount = ground_snow[kind]
 	_dim = ground_dim[kind]
 	_world.set_ground(_snow_amount, _dim)
-	_road.roughness = road_roughness[kind]
+	_wet = road_wet[kind]
+	_world.set_wet(_wet)
 	_sun_mult = SUN_MULT[kind]
 	_ambience.intensity = AMBIENCE[kind]
 	_rain.emitting = kind == Kind.RAIN
@@ -60,11 +64,14 @@ func _process(delta: float) -> void:
 		_snow.global_position = follow.global_position + Vector3(0.0, 14.0, 0.0)
 
 	var k := clampf(delta * 0.8, 0.0, 1.0)
-	_env.fog_density = lerpf(_env.fog_density, FOG_DENSITY[kind], k)
+	_fog = lerpf(_fog, FOG_DENSITY[kind] + mist, k)
+	_env.fog_density = _fog
 	_snow_amount = lerpf(_snow_amount, ground_snow[kind], k)
 	_dim = lerpf(_dim, ground_dim[kind], k)
 	_world.set_ground(_snow_amount, _dim)
-	_road.roughness = lerpf(_road.roughness, road_roughness[kind], k)
+	if absf(_wet - road_wet[kind]) > 0.005:
+		_wet = lerpf(_wet, road_wet[kind], k)
+		_world.set_wet(_wet)
 	_sun_mult = lerpf(_sun_mult, SUN_MULT[kind], k)
 	_ambience.intensity = lerpf(_ambience.intensity, AMBIENCE[kind], k)
 
@@ -87,6 +94,10 @@ func kind_name() -> String:
 
 func light_multiplier() -> float:
 	return _sun_mult
+
+
+func grip() -> float:
+	return GRIP[kind]
 
 
 func darkness() -> float:
@@ -139,8 +150,8 @@ func _make_snow() -> GPUParticles3D:
 	p.process_material = pm
 
 	var flake := SphereMesh.new()
-	flake.radius = 0.05
-	flake.height = 0.1
+	flake.radius = 0.07
+	flake.height = 0.14
 	flake.radial_segments = 4
 	flake.rings = 2
 	var mat := StandardMaterial3D.new()

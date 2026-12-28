@@ -28,12 +28,51 @@ func _run() -> void:
 	# West road, western climb, mountain pass, east hills road, east highway back.
 	await _drive("car", _route([[4, false], [5, false], [6, false], [8, false], [0, true]]), 17.0)
 	await _drive("motorcycle", _route([[2, false], [3, false]]), 20.0)
+	await _check_weather_grip()
 	await _check_buttons()
 	print("RESULT failures=%d" % _failures)
 	quit(1 if _failures > 0 else 0)
 
 
 ## The HUD buttons, on the real game scene, far from the start point.
+func _check_weather_grip() -> void:
+	# The same stop from the same speed must take longer on snow than when dry.
+	var floor_body := StaticBody3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(2000, 2, 2000)
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	floor_body.add_child(cs)
+	floor_body.position = Vector3(0, 999, 0)
+	root.add_child(floor_body)
+	var distances := []
+	for grip in [1.0, 0.55]:
+		var car := Car.new()
+		car.position = Vector3(0, 1000.8, 500)
+		root.add_child(car)
+		car.set_controlled(true)
+		car.surface_grip = grip
+		for i in 60:
+			await physics_frame
+		Input.action_press("throttle")
+		while car.linear_velocity.length() < 15.0:
+			await physics_frame
+		Input.action_release("throttle")
+		var from := car.global_position
+		Input.action_press("brake")
+		var frames := 0
+		while car.linear_velocity.length() > 0.5 and frames < 900:
+			frames += 1
+			await physics_frame
+		Input.action_release("brake")
+		distances.append(car.global_position.distance_to(from))
+		car.queue_free()
+		await physics_frame
+	floor_body.queue_free()
+	_check("snow lengthens stopping distance", distances[1] > distances[0] * 1.25,
+		"dry %.1f m, snow %.1f m" % [distances[0], distances[1]])
+
+
 func _check_buttons() -> void:
 	_world.queue_free()
 	await process_frame
@@ -59,14 +98,16 @@ func _check_buttons() -> void:
 	_check("VEHICLE swaps back", game.active == 0 and car.visible and car.global_position.y > h - 2.0,
 		"car y=%.1f" % car.global_position.y)
 	var kinds := []
-	for i in 4:
+	for i in 5:
 		game._on_tap("weather_cycle")
 		kinds.append(game.weather.kind_name())
 		await process_frame
-	_check("WEATHER cycles", kinds == ["Rain", "Snow", "Fog", "Sunny"], str(kinds))
-	var hour: float = game.day_night.hour
-	game._on_tap("time_skip")
-	_check("+3 HRS advances time", absf(fposmod(game.day_night.hour - hour, 24.0) - 3.0) < 0.1, "%.1f" % game.day_night.hour)
+	_check("WEATHER cycles", kinds == ["Cloudy", "Rain", "Snow", "Fog", "Sunny"], str(kinds))
+	var hours := []
+	for i in 5:
+		game._on_tap("time_skip")
+		hours.append(game.day_night.hour)
+	_check("TIME button visits every preset", hours.has(17.6) and hours.has(22.0) and hours.has(6.5), str(hours))
 	var levels := []
 	for i in 3:
 		game._on_tap("quality_cycle")

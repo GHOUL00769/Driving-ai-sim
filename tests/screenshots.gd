@@ -38,8 +38,8 @@ func _run() -> void:
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	# Snow on the motorcycle, to check the weather and vehicle buttons visually.
-	game._on_tap("weather_cycle")
-	game._on_tap("weather_cycle")
+	for i in 3:
+		game._on_tap("weather_cycle")
 	game._on_tap("switch_vehicle")
 	for i in 200:
 		await process_frame
@@ -64,21 +64,25 @@ func _run() -> void:
 	var third := root.get_texture().get_image()
 	third.resize(480, 270, Image.INTERPOLATE_BILINEAR)
 	print("SHOT bike_chase %s" % Marshalls.raw_to_base64(third.save_jpg_to_buffer(0.6)))
-	# Night, then measure whether lower 3D resolution really renders faster.
-	for i in 4:
-		game._on_tap("time_skip")
-	for i in 120:
-		await process_frame
-	var night := root.get_texture().get_image()
-	night.resize(480, 270, Image.INTERPOLATE_BILINEAR)
-	print("SHOT night %s" % Marshalls.raw_to_base64(night.save_jpg_to_buffer(0.6)))
-	Engine.max_fps = 0
-	for scale in [1.0, 0.6]:
-		root.scaling_3d_scale = scale
-		for i in 10:
+	# Times of day and weather, in the car. Weather is currently Sunny.
+	game._on_tap("switch_vehicle")
+	for view in [["sunset", 17.6, 0, 800.0, 62.0, 1200.0, -100.0], ["night_city", 22.0, 0, 2.5, 140.0, 2.5, 0.0],
+			["rain_night_city", 22.0, 2, 2.5, 140.0, 2.5, 0.0], ["snow_mountain", 14.0, 1, -900.0, -2500.0, -300.0, -2300.0],
+			["misty_forest", 6.5, 1, -1300.0, 250.0, -1800.0, 500.0], ["night_road", 22.0, 1, 800.0, 62.0, 1200.0, -100.0]]:
+		for i in view[2]:
+			game._on_tap("weather_cycle")
+		game.day_night.hour = view[1]
+		game.day_night.refresh()
+		var y: float = game.world.height_at(view[3], view[4])
+		var dir := Vector3(view[5] - view[3], 0, view[6] - view[4]).normalized()
+		var target: Node3D = game.vehicles[game.active]
+		target.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.z)), Vector3(view[3], y + 0.8, view[4]))
+		target.linear_velocity = Vector3.ZERO
+		game.camera.snap()
+		for i in 200:
 			await process_frame
-		var t := Time.get_ticks_msec()
-		for i in 40:
-			await process_frame
-		print("INFO 3D scale %.1f: %d ms per frame on this server" % [scale, (Time.get_ticks_msec() - t) / 40])
+		var img := root.get_texture().get_image()
+		img.resize(480, 270, Image.INTERPOLATE_BILINEAR)
+		print("SHOT %s %s" % [view[0], Marshalls.raw_to_base64(img.save_jpg_to_buffer(0.6))])
+		print("INFO %s draw calls=%d" % [view[0], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
 	quit()

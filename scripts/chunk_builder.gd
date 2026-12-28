@@ -158,6 +158,20 @@ static func _put(out: Dictionary, kind: String, xf: Transform3D) -> void:
 	out.instances[kind].append(xf)
 
 
+## A flat quad with 0..1 UVs, lying along the road.
+static func _glow(out: Dictionary, kind: String, at: Vector3, forward: Vector3, half_w: float, half_l: float) -> void:
+	if not out.has(kind):
+		out[kind] = [PackedVector3Array(), PackedVector2Array()]
+	var right := Vector3(-forward.z, 0, forward.x).normalized() * half_w
+	var f := forward * half_l
+	var corners := [[at - right + f, Vector2(0, 0)], [at + right + f, Vector2(1, 0)],
+		[at + right - f, Vector2(1, 1)], [at - right - f, Vector2(0, 1)]]
+	var list: Array = out[kind]
+	for i in PackedInt32Array([0, 1, 2, 0, 2, 3]):
+		list[0].append(corners[i][0])
+		list[1].append(corners[i][1])
+
+
 static func _place(data: WorldData, x: float, z: float, yaw: float, scale: float) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale),
 		Vector3(x, data.height_at(x, z), z))
@@ -251,6 +265,10 @@ static func _roadside(data: WorldData, lo: Vector2, out: Dictionary) -> void:
 				if float(data.road_info(q.x, q.z).dist) > half + 0.8:
 					_put(out, "lamp", Transform3D(Basis(Vector3.UP, atan2(side.z, -side.x)), q))
 					out.boxes.append([Vector3(0.3, 6, 0.3), Transform3D(Basis(), q + Vector3.UP * 3.0)])
+					var forward := along.normalized()
+					var centre := p + side * (half - 2.2) + Vector3.UP * (ROAD_LIFT + 0.08)
+					_glow(out, "glow", centre, forward, 5.5, 5.5)
+					_glow(out, "streak", centre - side * 0.8 + Vector3.UP * 0.02, forward, 1.1, 9.0)
 			elif region == "Mountains" or region == "Forest" or region == "Lake":
 				var yaw := atan2(along.x, along.z)
 				for s in PackedFloat32Array([1.0, -1.0]):
