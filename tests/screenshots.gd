@@ -85,4 +85,25 @@ func _run() -> void:
 		img.resize(480, 270, Image.INTERPOLATE_BILINEAR)
 		print("SHOT %s %s" % [view[0], Marshalls.raw_to_base64(img.save_jpg_to_buffer(0.6))])
 		print("INFO %s draw calls=%d" % [view[0], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+	game.day_night.hour = 22.0
+	game.day_night.refresh()
+	var car: Node3D = game.vehicles[0]
+	car.global_transform = Transform3D(Basis(), Vector3(2.5, 0.8, 140.0))
+	car.linear_velocity = Vector3.ZERO
+	for i in 120:
+		await process_frame
+	var chunk: Node3D = game.world.chunks[Vector2i(0, 0)]
+	var glow: Node = chunk.get_node_or_null("glow")
+	print("INFO glow node=%s visible=%s strength=%s beam=%s headlights_on=%s night=%s" % [glow, glow.visible if glow else false,
+		game.world.glow_material.get_shader_parameter("strength"), car._beam.visible, car._lights_on, game.day_night.is_night])
+	var top := Camera3D.new()
+	game.add_child(top)
+	top.position = Vector3(2.5, 45.0, 140.0)
+	top.rotation_degrees = Vector3(-65.0, 0, 0)
+	top.current = true
+	for i in 30:
+		await process_frame
+	var img := root.get_texture().get_image()
+	img.resize(480, 270, Image.INTERPOLATE_BILINEAR)
+	print("SHOT top_night %s" % Marshalls.raw_to_base64(img.save_jpg_to_buffer(0.7)))
 	quit()
