@@ -112,10 +112,11 @@ func _apply() -> void:
 	_env.ambient_light_color = NIGHT_AMBIENT.lerp(DAY_AMBIENT, daylight)
 	_env.ambient_light_energy = 1.0
 
-	var energy := _sun.light_energy
+	# Matched to what the per-pixel renderer produces: sun over PI, ambient as is.
+	var energy := _sun.light_energy / PI
 	var direct := _sun.light_color.srgb_to_linear()
 	sun_changed.emit(_sun.global_transform.basis.z, Color(direct.r * energy, direct.g * energy, direct.b * energy),
-		_env.ambient_light_color.srgb_to_linear())
+		_env.ambient_light_color)
 	lighting_changed.emit(horizon, 1.0 - smoothstep(-0.05, 0.18, elev))
 
 	var night_now := elev < 0.08
