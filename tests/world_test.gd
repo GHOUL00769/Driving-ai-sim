@@ -35,7 +35,8 @@ func _run() -> void:
 
 ## The HUD buttons, on the real game scene, far from the start point.
 func _check_buttons() -> void:
-	_world.free()
+	_world.queue_free()
+	await process_frame
 	var game: Node3D = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(game)
 	for i in 30:
@@ -71,7 +72,8 @@ func _check_buttons() -> void:
 	await process_frame
 	_check("CAMERA switches view", game.camera.first_person
 		and game.camera.global_position.distance_to(car.global_position) < 2.0, "")
-	game.free()
+	game.queue_free()
+	await process_frame
 
 
 func _check(label: String, ok: bool, detail: String) -> void:
