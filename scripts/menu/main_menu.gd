@@ -253,15 +253,20 @@ func _build_garage() -> void:
 
 	var arrows := HBoxContainer.new()
 	arrows.add_theme_constant_override("separation", 12)
-	arrows.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	arrows.offset_left = -330.0
-	arrows.offset_top = -104.0
-	arrows.offset_bottom = -40.0
 	root.add_child(arrows)
 	for entry in [["previous", "‹", browse.bind(-1)], ["next", "›", browse.bind(1)], ["garage_view", "VIEW", showroom.next_view]]:
 		var b := MenuStyle.button(entry[1], 34 if entry[1].length() == 1 else 20)
 		b.custom_minimum_size = Vector2(110.0, 64.0)
 		arrows.add_child(_press(entry[0], b, entry[2]))
+	# Anchored to the bottom centre, to the left of the information panel.
+	arrows.anchor_left = 0.5
+	arrows.anchor_right = 0.5
+	arrows.anchor_top = 1.0
+	arrows.anchor_bottom = 1.0
+	arrows.offset_left = -330.0
+	arrows.offset_right = 24.0
+	arrows.offset_top = -104.0
+	arrows.offset_bottom = -40.0
 	_back_button(root, "garage")
 
 

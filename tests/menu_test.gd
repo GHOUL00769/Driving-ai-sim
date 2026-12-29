@@ -194,7 +194,7 @@ func _layout() -> void:
 	for i in shown.size():
 		var r: Rect2 = shown[i].get_global_rect()
 		if not screen_rect.encloses(r):
-			bad += " off-screen:%s" % shown[i].text
+			bad += " off-screen:%s %s in %s" % [shown[i].text, r, screen_rect]
 		for j in range(i + 1, shown.size()):
 			if r.intersects(shown[j].get_global_rect()):
 				bad += " overlap:%s/%s" % [shown[i].text, shown[j].text]
