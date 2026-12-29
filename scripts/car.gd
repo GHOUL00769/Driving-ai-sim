@@ -22,7 +22,13 @@ var _model: CarModel
 var headlight_count := 2
 var surface_grip := 1.0      # set from the weather
 ## Set after loading a save: stay put, even on a slope, until a pedal is used.
-var hold_still := false
+var hold_still := false:
+	set(value):
+		hold_still = value
+		_held_for = 0.0
+		if not value:
+			freeze = false
+var _held_for := 0.0
 var _beam: MeshInstance3D
 var _lights_on := false
 var _headlights: Array[SpotLight3D] = []
@@ -87,6 +93,11 @@ func _physics_process(delta: float) -> void:
 		else:
 			drive = 0.0
 			braking = BRAKE_FORCE
+			# Brakes alone still creep downhill: once the suspension has
+			# settled, lock the body where it is.
+			_held_for += delta
+			if _held_for > 0.7 and linear_velocity.length() < 0.6:
+				freeze = true
 	engine_force = drive
 	brake = braking
 
@@ -108,6 +119,8 @@ func _physics_process(delta: float) -> void:
 
 func set_controlled(on: bool) -> void:
 	_controlled = on
+	if not on:
+		hold_still = false
 
 
 func set_headlights(on: bool) -> void:

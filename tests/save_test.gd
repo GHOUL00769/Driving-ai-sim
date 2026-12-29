@@ -237,11 +237,22 @@ func _game_triggers() -> void:
 	var parked := car.global_position
 	await _frames(900)
 	var rolled := Vector2(car.global_position.x - parked.x, car.global_position.z - parked.z).length()
-	_check("a restored car does not roll away on a slope", rolled < 0.7, "%.2f m in 15 s" % rolled)
+	_check("a restored car does not roll away on a slope", rolled < 0.15, "%.2f m in 15 s" % rolled)
 	parked = car.global_position
 	await _drive(3.0)
 	_check("and drives off as soon as GAS is pressed", car.global_position.distance_to(parked) > 2.0,
 		"%.1f m" % car.global_position.distance_to(parked))
+	# Switching away from a held car and back must not leave it locked.
+	car.hold_still = true
+	await _frames(120)
+	game._on_tap("switch_vehicle")
+	await _frames(30)
+	game._on_tap("switch_vehicle")
+	await _frames(60)
+	parked = car.global_position
+	await _drive(3.0)
+	_check("a held car is released by switching vehicles", not car.freeze
+		and car.global_position.distance_to(parked) > 2.0)
 	game.free()
 
 
