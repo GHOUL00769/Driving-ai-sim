@@ -119,6 +119,11 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" /tmp/smoke.log; then exit 1; fi
           exit $code
 
+      - name: Measure vehicle performance
+        timeout-minutes: 5
+        run: |
+          timeout 250 "$HOME/godot/godot" --headless --fixed-fps 60 --path . --script res://tests/measure.gd
+
       - name: Driving control tests (car and motorcycle)
         timeout-minutes: 5
         run: |
