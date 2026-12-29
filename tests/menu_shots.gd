@@ -7,6 +7,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	SaveGame.wipe()
 	Profile.add_drive("sedan", 1234.0, 120.0, 52.0)
 	var menu: Node = load("res://scenes/MainMenu.tscn").instantiate()
 	root.add_child(menu)
@@ -24,7 +25,7 @@ func _run() -> void:
 	await _shot("menu_settings", 40)
 	menu.open("about")
 	await _shot("menu_about", 40)
-	DirAccess.remove_absolute(Profile.STATS_PATH)
+	SaveGame.wipe()
 	quit()
 
 

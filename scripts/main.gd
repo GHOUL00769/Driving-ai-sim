@@ -14,6 +14,10 @@ var active := 0
 var quality := 0
 var stats: DriveStats
 var _hud_wait := 0.0
+var _save_wait := AUTOSAVE_EVERY
+var _started := false
+
+const AUTOSAVE_EVERY := 15.0     # seconds
 
 
 func _ready() -> void:
@@ -35,7 +39,9 @@ func _ready() -> void:
 	world = WorldBuilder.new()
 	add_child(world)
 	world.build()
-	world.update(Vector3(2.5, 0.0, 100.0))
+	var saved: Dictionary = SaveGame.data().world
+	var resume := _saved_position()
+	world.update(resume if saved.has_position else Vector3(2.5, 0.0, 100.0))
 
 	var car := Car.new()
 	car.position = Vector3(2.5, 0.9, 100.0)    # right-hand lane, heading north
@@ -74,27 +80,96 @@ func _ready() -> void:
 	# Start in the vehicle chosen in the garage; the other stays parked.
 	var chosen := Profile.selected_vehicle()
 	_park(vehicles[1 - chosen])
+	camera.first_person = SaveGame.data().settings.first_person
 	_activate(chosen)
+	if saved.has_position:
+		day_night.hour = saved.hour
+		day_night.refresh()
+		weather.restore(saved.weather)
+		_place_saved(vehicles[chosen])
 	stats = DriveStats.new()
 	stats.game = self
 	add_child(stats)
 	_apply_quality(GraphicsSettings.load_level())
+	_started = true
 
 
-## Android's Back button (or Escape) returns to the main menu.
+
+## Android's Back button (or Escape) returns to the main menu. Leaving the app
+## saves at once: Android may kill it later without another word.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		to_menu()
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			to_menu()
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST:
+			save_progress()
+
+
+## Puts the current drive into the save and writes it. Purchases, refuelling,
+## repairs and missions must call this too when those systems are added.
+func save_progress() -> void:
+	if not _started:
+		return
+	_save_wait = AUTOSAVE_EVERY
+	stats.flush()
+	var d := SaveGame.data()
+	var v: Node3D = vehicles[active]
+	var id: String = VehicleCatalog.ids()[active]
+	var at := v.global_position
+	var turn := v.global_basis.get_rotation_quaternion()
+	d.selected_vehicle = id
+	d.settings.first_person = camera.first_person
+	d.world.hour = day_night.hour
+	d.world.weather = weather.kind
+	if at.is_finite() and turn.is_finite():
+		d.world.has_position = true
+		d.world.vehicle = id
+		d.world.position = [at.x, at.y, at.z]
+		d.world.rotation = [turn.x, turn.y, turn.z, turn.w]
+	SaveGame.commit()
+
+
+## The saved position, kept inside the map whatever the file says.
+func _saved_position() -> Vector3:
+	var p: Array = SaveGame.data().world.position
+	if p.size() != 3:
+		return Vector3(2.5, 0.9, 100.0)
+	var limit := WorldData.HALF - 50.0
+	return Vector3(clampf(float(p[0]), -limit, limit), float(p[1]), clampf(float(p[2]), -limit, limit))
+
+
+func _place_saved(v: Node3D) -> void:
+	var d: Dictionary = SaveGame.data().world
+	var at := _saved_position()
+	var r: Array = d.rotation
+	var turn := Quaternion.IDENTITY
+	if r.size() == 4:
+		turn = Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3]))
+	turn = turn.normalized() if turn.length_squared() > 0.01 else Quaternion.IDENTITY
+	var basis := Basis(turn)
+	var same: bool = d.vehicle == VehicleCatalog.ids()[active]
+	# A vehicle saved on its side, or a different one picked in the garage,
+	# is stood upright on the ground facing the same way.
+	if not same or basis.y.y < 0.5:
+		var forward := -basis.z
+		basis = Basis(Vector3.UP, atan2(-forward.x, -forward.z))
+		at.y = world.height_at(at.x, at.z) + (0.9 if v is Car else 0.15)
+	at.y = maxf(at.y, world.height_at(at.x, at.z) + (0.3 if v is Car else 0.0))
+	v.global_transform = Transform3D(basis, at)
+	camera.snap()
 
 
 func to_menu() -> void:
 	for action in HUD.HOLD_ACTIONS:
 		Input.action_release(action)
-	stats.flush()
+	save_progress()
 	get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
+	_save_wait -= delta
+	if _save_wait <= 0.0:
+		save_progress()
 	day_night.weather_mult = weather.light_multiplier()
 	day_night.weather_darkness = weather.darkness()
 	var v = vehicles[active]
@@ -143,6 +218,7 @@ func _on_tap(action: String) -> void:
 			GraphicsSettings.save_level(quality)
 		"switch_vehicle":
 			_switch_vehicle((active + 1) % vehicles.size())
+			save_progress()
 
 
 func _apply_quality(level: int) -> void:

@@ -43,6 +43,11 @@ func setup(env: Environment, world: WorldBuilder) -> void:
 	_ambience = AmbienceSound.new()
 	add_child(_ambience)
 
+	_snap()
+
+
+## Applies the current weather at once, without blending.
+func _snap() -> void:
 	_fog = FOG_DENSITY[kind]
 	_env.fog_density = _fog
 	_snow_amount = ground_snow[kind]
@@ -54,6 +59,13 @@ func setup(env: Environment, world: WorldBuilder) -> void:
 	_ambience.intensity = AMBIENCE[kind]
 	_rain.visible = kind == Kind.RAIN
 	_snow.visible = kind == Kind.SNOW
+
+
+## Switches straight to a saved weather.
+func restore(saved: int) -> void:
+	kind = clampi(saved, 0, Kind.size() - 1)
+	_snap()
+	changed.emit(kind)
 
 
 func _process(delta: float) -> void:

@@ -46,6 +46,7 @@ func _run() -> void:
 	target.queue_free()
 	cam.queue_free()
 
+	SaveGame.wipe()
 	var game: Node3D = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(game)
 	for i in 120:

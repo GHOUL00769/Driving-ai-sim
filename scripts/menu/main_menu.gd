@@ -116,7 +116,7 @@ func browse(step: int) -> void:
 
 
 func choose() -> void:
-	Profile.set_value("menu", "vehicle", _garage_index)
+	Profile.select_vehicle(_garage_index)
 	_refresh_vehicle()
 	_refresh_header()
 
@@ -320,7 +320,7 @@ func _slider(column: VBoxContainer, key: String, title: String, low: float, high
 	sliders[key] = s
 	s.value_changed.connect(func(v: float) -> void:
 		readout.text = "%d%%" % roundi(v * 100.0)
-		Profile.set_value(section, key, v)
+		Profile.set_setting(key, v)
 		if section == "audio":
 			Profile.apply_audio()
 		else:

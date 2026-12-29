@@ -56,8 +56,7 @@ func _model_is(type: String) -> bool:
 func _run() -> void:
 	# Headless ignores --resolution; use the phone's screen size (M01s).
 	root.size = Vector2i(1520, 720)
-	DirAccess.remove_absolute(Profile.STATS_PATH)
-	DirAccess.remove_absolute(GraphicsSettings.PATH)
+	SaveGame.wipe()
 	_check("the game starts on the menu",
 		ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/MainMenu.tscn")
 	await _open_menu()
@@ -158,8 +157,7 @@ func _run() -> void:
 	await _click("statistics")
 	_check("statistics screen shows the drive", _texts().count("Not driven yet") == 1)
 
-	DirAccess.remove_absolute(Profile.STATS_PATH)
-	DirAccess.remove_absolute(GraphicsSettings.PATH)
+	SaveGame.wipe()
 	print("RESULT failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
 

@@ -1,8 +1,7 @@
 class_name DriveStats
 extends Node
 ## Records distance, moving time and top speed of the vehicle being driven.
-
-const SAVE_EVERY := 10.0     # seconds of driving
+## The game scene flushes it just before every save.
 
 var game: Node              # the gameplay scene: has `vehicles` and `active`
 var _last := Vector3.ZERO
@@ -30,8 +29,6 @@ func _physics_process(delta: float) -> void:
 	_distance += step
 	_time += delta
 	_top = maxf(_top, kmh)
-	if _time >= SAVE_EVERY:
-		flush()
 
 
 func flush() -> void:
@@ -40,9 +37,3 @@ func flush() -> void:
 	_distance = 0.0
 	_time = 0.0
 	_top = 0.0
-
-
-func _notification(what: int) -> void:
-	# Android may kill a background app without further warning.
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_EXIT_TREE:
-		flush()

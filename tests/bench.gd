@@ -8,6 +8,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	SaveGame.wipe()
 	var game: Node3D = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(game)
 	for i in 30:

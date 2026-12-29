@@ -76,6 +76,7 @@ func _check_weather_grip() -> void:
 func _check_buttons() -> void:
 	_world.queue_free()
 	await process_frame
+	SaveGame.wipe()
 	var game: Node3D = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(game)
 	for i in 30:
