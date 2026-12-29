@@ -112,3 +112,12 @@ runs `--export-release "Android"`. Ask for this step when you need it.
 The LOW preset (default) lights the world per vertex, renders 3D at 55% scale and
 hides wet-road reflection streaks. Rain and snow are animated in a shader. The
 small "cpu ms" figure next to the FPS counter is the game logic and physics time.
+
+## Main menu
+
+`scenes/MainMenu.tscn` (code in `scripts/menu/`) is the start screen: a live 3D
+showroom with Play, Garage, Statistics, Settings and About. Android's Back button
+returns there from the game. The garage figures are measured with the game's own
+physics (`tests/measure.gd`); if you change vehicle tuning, update
+`scripts/menu/vehicle_catalog.gd` or the build fails.
+
