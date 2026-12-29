@@ -124,6 +124,14 @@ jobs:
         run: |
           timeout 250 "$HOME/godot/godot" --headless --fixed-fps 60 --path . --script res://tests/measure.gd
 
+      - name: Main menu tests
+        timeout-minutes: 6
+        run: |
+          set -o pipefail
+          timeout 300 "$HOME/godot/godot" --headless --path . --fixed-fps 30 --resolution 1520x720 \
+            --script res://tests/menu_test.gd 2>&1 | tee /tmp/menu.log
+          grep -q "RESULT failures=0" /tmp/menu.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/menu.log
+
       - name: Driving control tests (car and motorcycle)
         timeout-minutes: 5
         run: |
@@ -167,6 +175,9 @@ jobs:
           timeout 280 xvfb-run -a -s "-screen 0 1280x720x24" "$HOME/godot/godot" --path . \
             --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
             --resolution 1280x720 --script res://tests/screenshots.gd
+          timeout 120 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
+            --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
+            --resolution 1520x720 --script res://tests/menu_shots.gd
 
       - name: Import project and export release APK
         run: |

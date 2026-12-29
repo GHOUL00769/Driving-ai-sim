@@ -21,5 +21,6 @@ static func load_level() -> int:
 
 static func save_level(level: int) -> void:
 	var cfg := ConfigFile.new()
+	cfg.load(PATH)       # keep the other settings stored in the same file
 	cfg.set_value("graphics", "level", level)
 	cfg.save(PATH)

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Measures each vehicle with its real physics on a flat floor. The garage shows
-## these figures (scripts/menu/vehicle_catalog.gd); run() is also used by the
-## menu test so the two cannot drift apart.
+## these figures (scripts/menu/vehicle_catalog.gd), and this fails if the two
+## have drifted apart.
 
 const ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
 
@@ -14,10 +14,17 @@ func _run() -> void:
 	for a in ACTIONS:
 		InputMap.add_action(a)
 	_add_floor()
+	var failures := 0
 	for id in ["sedan", "motorcycle"]:
 		var m := await _measure(id)
 		print("MEASURE %s top=%.1f t40=%.2f brake40=%.2f circle25=%.2f" % [id, m.top_kmh, m.accel_s, m.brake_m, m.circle_m])
-	quit(0)
+		var shown: Dictionary = VehicleCatalog.VEHICLES[VehicleCatalog.ids().find(id)]
+		for key in m:
+			if absf(m[key] - shown[key]) > 0.05 * maxf(absf(shown[key]), 0.1):
+				print("FAIL [measure] %s %s: garage shows %.2f, measured %.2f" % [id, key, shown[key], m[key]])
+				failures += 1
+	print("RESULT failures=%d" % failures)
+	quit(1 if failures > 0 else 0)
 
 
 func _add_floor() -> void:

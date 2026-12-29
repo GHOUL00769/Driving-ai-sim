@@ -19,6 +19,7 @@ var rpm := 0.0:          # 0..1
 
 
 func _ready() -> void:
+	bus = Profile.SFX_BUS
 	var data := PackedByteArray()
 	data.resize(MIX_RATE * 2)
 	var low := 0.0

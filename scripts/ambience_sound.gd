@@ -19,6 +19,7 @@ var intensity := 0.0:
 
 
 func _ready() -> void:
+	bus = Profile.SFX_BUS
 	var data := PackedByteArray()
 	data.resize(LENGTH * 2)
 	var rng := RandomNumberGenerator.new()

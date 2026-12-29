@@ -12,12 +12,14 @@ var hud: HUD
 var vehicles: Array = []
 var active := 0
 var quality := 0
+var stats: DriveStats
 var _hud_wait := 0.0
 
 
 func _ready() -> void:
 	Engine.max_fps = 60
 	_setup_input_map()
+	Profile.apply_audio()
 
 	env = Environment.new()
 	var world_env := WorldEnvironment.new()
@@ -69,9 +71,27 @@ func _ready() -> void:
 	layer.add_child(hud)
 	hud.tapped.connect(_on_tap)
 
-	_park(vehicles[1])
-	_activate(0)
+	# Start in the vehicle chosen in the garage; the other stays parked.
+	var chosen := Profile.selected_vehicle()
+	_park(vehicles[1 - chosen])
+	_activate(chosen)
+	stats = DriveStats.new()
+	stats.game = self
+	add_child(stats)
 	_apply_quality(GraphicsSettings.load_level())
+
+
+## Android's Back button (or Escape) returns to the main menu.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		to_menu()
+
+
+func to_menu() -> void:
+	for action in HUD.HOLD_ACTIONS:
+		Input.action_release(action)
+	stats.flush()
+	get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")
 
 
 func _process(delta: float) -> void:
@@ -102,6 +122,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		to_menu()
 	for action in HUD.TAP_ACTIONS:
 		if event.is_action_pressed(action):
 			_on_tap(action)

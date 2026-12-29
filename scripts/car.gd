@@ -132,7 +132,8 @@ func _build_body() -> void:
 	add_child(_model)
 
 
-func _build_wheels() -> void:
+## One wheel with tyre, rim and spokes; also used by the menu showroom.
+static func wheel_mesh() -> ArrayMesh:
 	var rubber := MeshKit.new()
 	var dark := Color(0.05, 0.05, 0.055)
 	var alloy := Color(0.75, 0.77, 0.80)
@@ -143,7 +144,11 @@ func _build_wheels() -> void:
 		for i in 5:
 			var a := TAU * i / 5.0
 			rubber.tube(Vector3(s * 0.135, 0, 0), Vector3(s * 0.135, cos(a) * 0.22, sin(a) * 0.22), 0.035, 0.025, 4, alloy)
-	var mesh := rubber.mesh(MeshKit.material(0.55, 0.2))
+	return rubber.mesh(MeshKit.material(0.55, 0.2))
+
+
+func _build_wheels() -> void:
+	var mesh := wheel_mesh()
 	_add_wheel(Vector3(-0.85, -0.25, -1.35), true, false, mesh)
 	_add_wheel(Vector3(0.85, -0.25, -1.35), true, false, mesh)
 	_add_wheel(Vector3(-0.85, -0.25, 1.35), false, true, mesh)
