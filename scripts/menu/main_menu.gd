@@ -259,10 +259,11 @@ func _build_garage() -> void:
 		b.custom_minimum_size = Vector2(110.0, 72.0)
 		arrows.add_child(_press(entry[0], b, entry[2]))
 	# Anchored to the bottom centre, to the left of the information panel.
-	arrows.set_anchor_and_offset(SIDE_LEFT, 0.5, -330.0)
+	# Far sides first: an anchor is clamped so it never passes its opposite.
 	arrows.set_anchor_and_offset(SIDE_RIGHT, 0.5, 24.0)
-	arrows.set_anchor_and_offset(SIDE_TOP, 1.0, -112.0)
 	arrows.set_anchor_and_offset(SIDE_BOTTOM, 1.0, -40.0)
+	arrows.set_anchor_and_offset(SIDE_LEFT, 0.5, -330.0)
+	arrows.set_anchor_and_offset(SIDE_TOP, 1.0, -112.0)
 	arrows.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_back_button(root, "garage")
 
