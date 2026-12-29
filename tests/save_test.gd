@@ -231,7 +231,8 @@ func _write_session() -> void:
 	SaveGame.wipe()
 	var game := await _start_game()
 	await _drive(5.0)
-	await _drive(2.0, "steer_left")
+	# A short turn only, so the car ends on open road with a new heading.
+	await _drive(0.6, "steer_left")
 	game._on_tap("camera_toggle")
 	game._on_tap("weather_cycle")
 	game._on_tap("weather_cycle")
@@ -262,7 +263,9 @@ func _verify_session() -> void:
 	_check("same graphics setting and distance", game.quality == 1
 		and is_equal_approx(SaveGame.data().vehicles.sedan.distance, want.distance) and want.distance > 15.0,
 		"%.0f m" % want.distance)
-	await _drive(2.0)
-	_check("drives normally after loading", v.global_position.distance_to(Vector3(want.x, want.y, want.z)) > 1.5)
+	var from := v.global_position
+	await _drive(2.5)
+	_check("drives normally after loading", v.global_position.distance_to(from) > 1.5,
+		"moved %.1f m from %s" % [v.global_position.distance_to(from), from])
 	SaveGame.wipe()
 	DirAccess.remove_absolute(EXPECTED)
