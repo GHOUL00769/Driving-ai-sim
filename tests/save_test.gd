@@ -226,6 +226,24 @@ func _game_triggers() -> void:
 		str(at))
 	game.free()
 
+	# Saved on a slope (the spot where an Android run rolled 18 m after loading).
+	SaveGame.wipe()
+	d = SaveGame.data()
+	d.world.has_position = true
+	d.world.position = [13.3, 7.9, -893.9]
+	SaveGame.commit()
+	game = await _start_game()
+	var car: Node3D = game.vehicles[0]
+	var parked := car.global_position
+	await _frames(900)
+	var rolled := Vector2(car.global_position.x - parked.x, car.global_position.z - parked.z).length()
+	_check("a restored car does not roll away on a slope", rolled < 0.7, "%.2f m in 15 s" % rolled)
+	parked = car.global_position
+	await _drive(3.0)
+	_check("and drives off as soon as GAS is pressed", car.global_position.distance_to(parked) > 2.0,
+		"%.1f m" % car.global_position.distance_to(parked))
+	game.free()
+
 
 func _write_session() -> void:
 	SaveGame.wipe()

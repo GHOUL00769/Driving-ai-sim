@@ -21,6 +21,8 @@ var _controlled := false
 var _model: CarModel
 var headlight_count := 2
 var surface_grip := 1.0      # set from the weather
+## Set after loading a save: stay put, even on a slope, until a pedal is used.
+var hold_still := false
 var _beam: MeshInstance3D
 var _lights_on := false
 var _headlights: Array[SpotLight3D] = []
@@ -79,6 +81,12 @@ func _physics_process(delta: float) -> void:
 	else:
 		var limiter := clampf(1.0 - speed / MAX_SPEED, 0.0, 1.0)
 		drive = -ENGINE_FORCE * throttle * limiter
+	if hold_still:
+		if _controlled and (throttle > 0.0 or brake_in > 0.0 or hand > 0.0):
+			hold_still = false
+		else:
+			drive = 0.0
+			braking = BRAKE_FORCE
 	engine_force = drive
 	brake = braking
 

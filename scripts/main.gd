@@ -156,6 +156,8 @@ func _place_saved(v: Node3D) -> void:
 		at.y = world.height_at(at.x, at.z) + (0.9 if v is Car else 0.15)
 	at.y = maxf(at.y, world.height_at(at.x, at.z) + (0.3 if v is Car else 0.0))
 	v.global_transform = Transform3D(basis, at)
+	if v is Car:
+		v.hold_still = true
 	camera.snap()
 
 
