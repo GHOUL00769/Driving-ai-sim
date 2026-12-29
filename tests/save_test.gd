@@ -249,10 +249,20 @@ func _game_triggers() -> void:
 	await _frames(30)
 	game._on_tap("switch_vehicle")
 	await _frames(60)
-	parked = car.global_position
-	await _drive(3.0)
-	_check("a held car is released by switching vehicles", not car.freeze
-		and car.global_position.distance_to(parked) > 2.0)
+	# Path length, not straight-line distance: on a slope the car may first
+	# roll back before the engine carries it up.
+	var path := 0.0
+	var top := 0.0
+	var last := car.global_position
+	Input.action_press("throttle")
+	for i in 240:
+		await physics_frame
+		path += car.global_position.distance_to(last)
+		last = car.global_position
+		top = maxf(top, car.get_speed_kmh())
+	Input.action_release("throttle")
+	_check("a held car is released by switching vehicles", not car.freeze and not car.hold_still and path > 2.0,
+		"frozen=%s path %.1f m, top %.0f km/h, upright %.2f" % [car.freeze, path, top, car.global_basis.y.y])
 	game.free()
 
 
