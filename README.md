@@ -121,3 +121,12 @@ returns there from the game. The garage figures are measured with the game's own
 physics (`tests/measure.gd`); if you change vehicle tuning, update
 `scripts/menu/vehicle_catalog.gd` or the build fails.
 
+## Saving
+
+Everything is stored in one file (`scripts/save_game.gd`): `user://save.dat`,
+with `save.bak` as the previous copy. It autosaves every 15 seconds while
+driving, when you switch vehicle or return to the menu, when settings change and
+when the app is left. Fields for cash, XP, fuel, damage and missions are
+reserved for later stages and are not used yet. Uninstalling the app deletes
+the save.
+
