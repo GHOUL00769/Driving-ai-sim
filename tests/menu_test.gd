@@ -54,6 +54,8 @@ func _model_is(type: String) -> bool:
 
 
 func _run() -> void:
+	# Headless ignores --resolution; use the phone's screen size (M01s).
+	root.size = Vector2i(1520, 720)
 	DirAccess.remove_absolute(Profile.STATS_PATH)
 	DirAccess.remove_absolute(GraphicsSettings.PATH)
 	_check("the game starts on the menu",
