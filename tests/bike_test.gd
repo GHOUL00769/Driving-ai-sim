@@ -276,5 +276,90 @@ func _mountain() -> void:
 	var won := top - start.y
 	_check("cannot ride up the mountain", won < best.rise * 0.6, "won %.1f m of %.0f m" % [won, best.rise])
 	_check("stays on top of the mountain's surface", lowest > -0.4, "lowest %.2f m" % lowest)
+	await _big_hill(game)
+	await _steep_road(game)
 	game.free()
 	SaveGame.wipe()
+
+
+## Puts the game's motorcycle at `at` facing `dir` and waits for it to settle.
+func _place(game: Node3D, at: Vector2, dir: Vector2) -> Motorcycle:
+	_press([])
+	var v: Motorcycle = game.vehicles[1]
+	v.set_controlled(false)
+	v.set_controlled(true)
+	var pos := Vector3(at.x, game.world.height_at(at.x, at.y) + 0.4, at.y)
+	v.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), pos)
+	game.world.update(pos)
+	game.camera.snap()
+	await _wait(1.0)
+	return v
+
+
+## A long hillside that is steep but not a cliff, charged with a run-up.
+func _big_hill(game: Node3D) -> void:
+	var world: WorldBuilder = game.world
+	var best := {}
+	var error := INF
+	for i in range(-36, 37):
+		for j in range(-36, 37):
+			var foot := Vector2(i, j) * 100.0
+			if world.data.road_info(foot.x, foot.y).dist < 200.0:
+				continue
+			for k in 8:
+				var dir := Vector2.from_angle(k * TAU / 8.0)
+				var h := []
+				for n in 5:      # evenly steep over 160 m: about 24 degrees
+					var p := foot + dir * 40.0 * n
+					h.append(world.height_at(p.x, p.y))
+				var miss := 0.0
+				for n in 4:
+					miss += absf(h[n + 1] - h[n] - 18.0)
+				if miss < error:
+					error = miss
+					best = {"foot": foot, "dir": dir, "rise": h[4] - h[0]}
+	var dir: Vector2 = best.dir
+	var v := await _place(game, best.foot - dir * 120.0, dir)
+	var foot_y: float = world.height_at(best.foot.x, best.foot.y)
+	_press(["throttle"])
+	var top := 0.0
+	var fastest := 0.0
+	for i in 1800:
+		await physics_frame
+		top = maxf(top, v.global_position.y - foot_y)
+		fastest = maxf(fastest, v.get_speed_kmh())
+	_press([])
+	_check("a charge at a long steep hill runs out of grip", top < best.rise * 0.75,
+		"won %.0f m of %.0f m (top speed %.0f km/h)" % [top, best.rise, fastest])
+
+
+## The steepest stretch of road on the map, ridden up and then down.
+func _steep_road(game: Node3D) -> void:
+	var data: WorldData = game.world.data
+	var best := 0.0
+	var low := Vector3.ZERO
+	var high := Vector3.ZERO
+	for road in data.points:
+		for i in road.size() - 6:
+			var a: Vector3 = road[i]
+			var b: Vector3 = road[i + 5]
+			var flat := Vector2(b.x - a.x, b.z - a.z).length()
+			var grade := (b.y - a.y) / maxf(flat, 1.0)
+			if absf(grade) > best and flat > 30.0:
+				best = absf(grade)
+				low = a if grade > 0.0 else b
+				high = b if grade > 0.0 else a
+	print("INFO steepest road grade %.1f%% near %s" % [best * 100.0, low])
+	for pass_name in ["up", "down"]:
+		var from := low if pass_name == "up" else high
+		var to := high if pass_name == "up" else low
+		var dir := Vector2(to.x - from.x, to.z - from.z).normalized()
+		var v := await _place(game, Vector2(from.x, from.z), dir)
+		var start := v.global_position
+		_press(["throttle"])
+		await _wait(2.0)
+		var moved := Vector2(v.global_position.x - start.x, v.global_position.z - start.z).length()
+		_check("rides %s the steepest road" % pass_name,
+			moved > 10.0 and v.global_position.y > game.world.height_at(v.global_position.x, v.global_position.z) - 0.6,
+			"%.0f m in 2 s, %.0f km/h, slope %.1f deg" % [moved, v.get_speed_kmh(), rad_to_deg(v.slope)])
+	_press([])
