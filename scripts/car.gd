@@ -23,6 +23,7 @@ var engine_sound: EngineSound
 var gearbox := Transmission.new(Transmission.SEDAN)
 var damage := VehicleDamage.new(VehicleDamage.CAR_FRAGILITY)
 var _last_velocity := Vector3.ZERO
+var tank := FuelTank.new(FuelTank.SEDAN)
 
 var _controlled := false
 var _model: CarModel
@@ -81,6 +82,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 func _physics_process(delta: float) -> void:
 	damage.tick(delta)
 	gearbox.damage = damage.amount
+	gearbox.no_fuel = tank.is_empty()
 	var throttle := 0.0
 	var brake_in := 0.0
 	var steer_in := 0.0
@@ -109,20 +111,22 @@ func _physics_process(delta: float) -> void:
 	if throttle < 0.05 and not _reversing:
 		resistance += gearbox.engine_braking(road_speed)
 	gearbox.reversing = _reversing
-	gearbox.update(delta, road_speed, throttle, resistance + climb)
+	gearbox.update(delta, road_speed, 0.0 if tank.is_empty() else throttle, resistance + climb)
 
 	# VehicleBody3D pushes toward +Z for a positive force, and this car faces -Z,
 	# so driving forward needs a negative force. Brakes only act at zero force.
 	var drive := 0.0
+	var accel := 0.0
 	var braking := 0.0 if _controlled else PARK_BRAKE
 	if hand > 0.0:
 		pass
 	elif _reversing:
-		drive = REVERSE_FORCE * brake_in * clampf(REVERSE_SPEED + forward_speed, 0.0, 1.0)
+		if not tank.is_empty():
+			drive = REVERSE_FORCE * brake_in * clampf(REVERSE_SPEED + forward_speed, 0.0, 1.0)
 	elif brake_down:
 		braking = BRAKE_FORCE * brake_in * surface_grip * VehicleDamage.braking(damage.amount)
 	else:
-		var accel := gearbox.drive(road_speed, throttle, resistance + climb)
+		accel = gearbox.drive(road_speed, throttle, resistance + climb)
 		drive = -accel * mass / _rear_wheels.size()
 	if hold_still:
 		if _controlled and (throttle > 0.0 or brake_in > 0.0 or hand > 0.0):
@@ -135,6 +139,8 @@ func _physics_process(delta: float) -> void:
 			_held_for += delta
 			if _held_for > 0.7 and linear_velocity.length() < 0.6:
 				freeze = true
+	if _controlled:
+		tank.burn(delta, gearbox.rpm / gearbox.config.redline_rpm, accel * road_speed, damage.amount)
 	engine_force = drive
 	brake = braking
 	if not freeze and speed > 0.5:
@@ -155,7 +161,7 @@ func _physics_process(delta: float) -> void:
 	engine_sound.rpm = gearbox.rev_fraction()
 	_model.steering_wheel.rotation.z = steering * 5.0
 	_model.needle.rotation.z = lerpf(2.2, -2.2, clampf(speed / gearbox.top_speed(), 0.0, 1.0))
-	engine_sound.enabled = _controlled
+	engine_sound.enabled = _controlled and not tank.is_empty()
 
 
 func set_controlled(on: bool) -> void:

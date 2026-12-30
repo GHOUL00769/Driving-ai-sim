@@ -26,6 +26,8 @@ var engine_sound: EngineSound
 var gearbox := Transmission.new(Transmission.MOTORCYCLE)
 var damage := VehicleDamage.new(VehicleDamage.BIKE_FRAGILITY)
 var _air_time := 0.0
+var tank := FuelTank.new(FuelTank.MOTORCYCLE)
+var _drive_accel := 0.0
 var surface_grip := 1.0     # set from the weather
 var on_road := true         # set by the game from the map
 ## Set after loading a save: stay put until a pedal is used.
@@ -105,6 +107,7 @@ func _physics_process(delta: float) -> void:
 
 	damage.tick(delta)
 	gearbox.damage = damage.amount
+	gearbox.no_fuel = tank.is_empty()
 	if hold_still and (throttle > 0.0 or brake_in > 0.0 or hand > 0.0):
 		hold_still = false
 	# As in the car: BRAKE pressed again once stopped engages reverse.
@@ -128,7 +131,8 @@ func _physics_process(delta: float) -> void:
 	_lean.rotation.x = lerpf(_lean.rotation.x, slope if grounded else 0.0, clampf(delta * 8.0, 0.0, 1.0))
 
 	gearbox.reversing = _reversing
-	gearbox.update(delta, absf(_fwd_speed), throttle, _drag() + GRAVITY * sin(slope))
+	_drive_accel = 0.0
+	gearbox.update(delta, absf(_fwd_speed), 0.0 if tank.is_empty() else throttle, _drag() + GRAVITY * sin(slope))
 	if hold_still:
 		_fwd_speed = 0.0
 	elif grounded:
@@ -154,10 +158,12 @@ func _physics_process(delta: float) -> void:
 	_air_time = 0.0 if is_on_floor() else _air_time + delta
 	_stop_at_walls(forward)
 
+	if _controlled:
+		tank.burn(delta, gearbox.rpm / gearbox.config.redline_rpm, _drive_accel * absf(_fwd_speed), damage.amount)
 	engine_sound.rpm = gearbox.rev_fraction()
 	for wheel in _model.wheels:
 		wheel.rotate_x(-_fwd_speed / 0.33 * delta)
-	engine_sound.enabled = _controlled
+	engine_sound.enabled = _controlled and not tank.is_empty()
 
 
 ## Walls and faces too steep to ride count by the speed into them; the ground
@@ -222,7 +228,8 @@ func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float) 
 	else:
 		stopping = maxf(stopping, brake_in)
 		var push := gearbox.drive(absf(_fwd_speed), throttle, load_)
-		_fwd_speed += minf(push, traction) * delta
+		_drive_accel = minf(push, traction)
+		_fwd_speed += _drive_accel * delta
 	# Brakes scale with grip; on a dry road they are as strong as before.
 	_fwd_speed = move_toward(_fwd_speed, 0.0, stopping * BRAKE_DECEL * minf(grip, 1.0) * VehicleDamage.braking(damage.amount) * delta)
 	_fwd_speed = move_toward(_fwd_speed, 0.0, drag * delta)

@@ -56,6 +56,8 @@ func _ready() -> void:
 	for i in vehicles.size():
 		vehicles[i].damage.amount = SaveGame.data().vehicles[VehicleCatalog.ids()[i]].damage
 		vehicles[i].damage.hit.connect(_on_damage)
+		vehicles[i].tank.level = SaveGame.data().vehicles[VehicleCatalog.ids()[i]].fuel
+		vehicles[i].tank.ran_out.connect(func() -> void: save_progress.call_deferred())
 
 	camera = CameraRig.new()
 	camera.near = 0.2
@@ -133,6 +135,7 @@ func save_progress() -> void:
 	d.selected_vehicle = id
 	for i in vehicles.size():
 		d.vehicles[VehicleCatalog.ids()[i]].damage = vehicles[i].damage.amount
+		d.vehicles[VehicleCatalog.ids()[i]].fuel = vehicles[i].tank.level
 	d.settings.first_person = camera.first_person
 	d.world.hour = day_night.hour
 	d.world.weather = weather.kind
@@ -142,6 +145,47 @@ func save_progress() -> void:
 		d.world.position = [at.x, at.y, at.z]
 		d.world.rotation = [turn.x, turn.y, turn.z, turn.w]
 	SaveGame.commit()
+
+
+## Temporary, until there are fuel stations: an empty vehicle is taken to the
+## nearest road and filled up. Damage stays.
+func _tow() -> void:
+	var v = vehicles[active]
+	if not v.tank.is_empty():
+		return
+	var spot := _nearest_road(v.global_position)
+	var at: Vector3 = spot.position
+	world.update(at)
+	at.y = world.height_at(at.x, at.z) + (0.9 if v is Car else 0.15)
+	v.set_controlled(false)
+	v.global_transform = Transform3D(Basis(Vector3.UP, spot.yaw), at)
+	if v is Car:
+		v.linear_velocity = Vector3.ZERO
+		v.angular_velocity = Vector3.ZERO
+	v.tank.refill()
+	v.set_controlled(true)
+	v.hold_still = true
+	camera.snap()
+	hud.tow_offered = false
+	hud.speedometer.set_fuel(1.0)
+	save_progress()
+
+
+## The closest point of any road, in its right-hand lane, facing along it.
+func _nearest_road(from: Vector3) -> Dictionary:
+	var best := INF
+	var out := {"position": Vector3(2.5, 0.0, 100.0), "yaw": 0.0}
+	for road in world.data.points:
+		for i in road.size() - 1:
+			var a: Vector3 = road[i]
+			var away := Vector2(a.x - from.x, a.z - from.z).length_squared()
+			if away < best:
+				var along: Vector3 = road[i + 1] - a
+				along.y = 0.0
+				along = along.normalized()
+				best = away
+				out = {"position": a + along.cross(Vector3.UP) * 2.5, "yaw": atan2(-along.x, -along.z)}
+	return out
 
 
 ## A crash is saved at once and shown in the information panel.
@@ -196,6 +240,8 @@ func _process(delta: float) -> void:
 	day_night.weather_darkness = weather.darkness()
 	var v = vehicles[active]
 	hud.speedometer.follow(v.get_speed_kmh(), delta)    # every frame, for smooth figures
+	hud.speedometer.set_fuel(v.tank.level)
+	hud.tow_offered = v.tank.is_empty() and v.get_speed_kmh() < 5.0
 	if not hud.shows_gear(v.gearbox):
 		hud.update_gear(v.gearbox)    # a shift is shown at once
 	_hud_wait -= delta
@@ -247,6 +293,8 @@ func _on_tap(action: String) -> void:
 		"quality_cycle":
 			_apply_quality((quality + 1) % 3)
 			GraphicsSettings.save_level(quality)
+		"tow":
+			_tow()
 		"transmission_toggle":
 			Profile.set_manual_gears(not Profile.manual_gears())
 			_apply_transmission()

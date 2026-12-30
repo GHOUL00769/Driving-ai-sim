@@ -159,6 +159,13 @@ jobs:
           timeout 300 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/damage_test.gd 2>&1 | tee /tmp/damage.log
           grep -q "RESULT failures=0" /tmp/damage.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/damage.log
 
+      - name: Fuel tests (burn, empty tank, tow, saving)
+        timeout-minutes: 7
+        run: |
+          set -o pipefail
+          timeout 360 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/fuel_test.gd 2>&1 | tee /tmp/fuel.log
+          grep -q "RESULT failures=0" /tmp/fuel.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/fuel.log
+
       - name: Motorcycle terrain and reverse tests
         timeout-minutes: 6
         run: |

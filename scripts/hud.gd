@@ -29,6 +29,11 @@ var manual := false:       # in automatic the + and - buttons are disabled
 
 var gear_open := false     # the panel around the gear button
 var speedometer: SpeedReadout
+var tow_offered := false:     # shown when the tank is empty and stopped
+	set(value):
+		if value != tow_offered:
+			tow_offered = value
+			queue_redraw()
 
 var _gear := "1"
 var _rpm := 0
@@ -121,6 +126,8 @@ func _rects() -> Dictionary:
 		out.gear_up = Rect2(w - 150.0, h - 562.0, 100.0, 100.0)
 		out.gear_down = Rect2(w - 268.0, h - 445.0, 100.0, 100.0)
 		out.transmission_toggle = Rect2(w - 330.0, h - 506.0, 165.0, 48.0)
+	if tow_offered:
+		out.tow = Rect2(w * 0.5 - 150.0, h - 274.0, 300.0, 86.0)
 	var x := w - 100.0
 	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
 		out[action] = Rect2(x, 18.0, 82.0, 82.0)
@@ -159,7 +166,7 @@ func _draw() -> void:
 		draw_texture_rect_region(_atlas, _readout_rect(), _tile("panel"))
 		draw_texture_rect_region(_atlas, mode_rect, _tile("panel"))
 	for action in rects:
-		if action == "transmission_toggle":
+		if action == "transmission_toggle" or action == "tow":
 			continue
 		var pressed := _touches.values().has(action) and not _disabled(action)
 		var tint: Color = ACCENT.get(action, Color.WHITE)
@@ -182,6 +189,14 @@ func _draw() -> void:
 			Color(1.0, 0.45, 0.35) if _notice != "" else Color(0.75, 0.8, 0.85))
 		draw_string(font, mode_rect.position + Vector2(0.0, 31.0), "MANUAL" if manual else "AUTO",
 			HORIZONTAL_ALIGNMENT_CENTER, mode_rect.size.x, 22, Color(0.55, 0.75, 1.0))
+	if tow_offered:
+		var tow: Rect2 = rects["tow"]
+		draw_rect(tow, Color(0.05, 0.12, 0.24, 0.92))
+		draw_rect(tow, Color(0.3, 0.7, 1.0), false, 3.0)
+		draw_string(font, tow.position + Vector2(0.0, -14.0), "OUT OF FUEL", HORIZONTAL_ALIGNMENT_CENTER,
+			tow.size.x, 30, Color(1.0, 0.45, 0.35))
+		draw_string(font, tow.position + Vector2(0.0, 54.0), "TOW & REFILL", HORIZONTAL_ALIGNMENT_CENTER,
+			tow.size.x, 32)
 	var q: Rect2 = rects["quality_cycle"]
 	draw_string(font, q.position + Vector2(0.0, q.size.y + 18.0), quality_name, HORIZONTAL_ALIGNMENT_CENTER,
 		q.size.x, 14)

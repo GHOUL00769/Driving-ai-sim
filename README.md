@@ -146,3 +146,12 @@ the harder the hit, the more. Damage lowers power, top speed, brakes and
 steering, but never stops a vehicle from driving. It is saved, shown beside the
 vehicle's name while driving and as "Condition" in the garage. Repair shops are
 not built yet.
+
+## Fuel
+
+The sedan holds 45 L and the motorcycle 12 L, good for very roughly 40 km of
+steady driving. Hard acceleration, hills, soft ground and damage use more. The
+level is shown under the speed and saved. With an empty tank the engine stops;
+once the vehicle is nearly still, TOW & REFILL takes it to the nearest road and
+fills it (a temporary measure until fuel stations exist). Ranges are set in
+`scripts/fuel_tank.gd`.

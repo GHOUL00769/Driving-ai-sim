@@ -260,6 +260,13 @@ func _build_garage() -> void:
 	values.condition = MenuStyle.label("", 22, MenuStyle.TEXT, 0, 0.6)
 	condition.add_child(values.condition)
 	column.add_child(condition)
+	var fuel := HBoxContainer.new()
+	var fuel_name := MenuStyle.label("Fuel", 17, MenuStyle.DIM)
+	fuel_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fuel.add_child(fuel_name)
+	values.fuel = MenuStyle.label("", 22, MenuStyle.TEXT, 0, 0.6)
+	fuel.add_child(values.fuel)
+	column.add_child(fuel)
 	var note := MenuStyle.label("Measured with the game's physics on flat, dry ground.\nBars compare your two vehicles.", 14, MenuStyle.DIM)
 	column.add_child(note)
 	var spacer := Control.new()
@@ -389,6 +396,9 @@ func _refresh_vehicle() -> void:
 	values.vehicle_name.text = v.name.to_upper()
 	values.vehicle_type.text = v.type
 	values.condition.text = "%d%%" % roundi((1.0 - SaveGame.data().vehicles[v.id].damage) * 100.0)
+	var tank := FuelTank.new(FuelTank.SEDAN if v.id == "sedan" else FuelTank.MOTORCYCLE)
+	tank.level = SaveGame.data().vehicles[v.id].fuel
+	values.fuel.text = "%d%% of %d L" % [ceili(tank.level * 100.0), roundi(tank.config.litres)]
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	for metric in VehicleCatalog.METRICS:
 		values[metric[0]].text = metric[2] % v[metric[0]]

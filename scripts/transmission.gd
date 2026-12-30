@@ -30,6 +30,7 @@ var manual := false
 var gear := 1
 var rpm := 0.0
 var reversing := false
+var no_fuel := false          # the engine stops: no drive, no revs
 var damage := 0.0            # 0..1, set by the vehicle; costs power and top speed
 var notice := ""             # why a shift was refused, shown briefly
 var _cooldown := 0.0         # keeps the automatic box from hunting
@@ -97,13 +98,13 @@ func update(delta: float, speed: float, throttle: float, resistance: float) -> v
 		_auto_shift(speed, throttle, resistance)
 	var g := 1 if reversing else gear
 	var target := _engine_fraction(speed, g, throttle) * float(config.redline_rpm)
-	target = minf(target, config.redline_rpm * 1.02)
+	target = 0.0 if no_fuel else minf(target, config.redline_rpm * 1.02)
 	rpm = lerpf(rpm, target, clampf(delta * 10.0, 0.0, 1.0))
 
 
 ## Forward acceleration (m/s2) the engine gives in the selected gear.
 func drive(speed: float, throttle: float, resistance: float) -> float:
-	if throttle <= 0.0 or _shifting > 0.0:
+	if throttle <= 0.0 or _shifting > 0.0 or no_fuel:
 		return 0.0
 	var pull := _pull(speed, gear, throttle)
 	# Speed governor: near the top speed only the resistance is made up.
