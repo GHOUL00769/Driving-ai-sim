@@ -107,7 +107,9 @@ adb shell input keyevent KEYCODE_HOME; sleep 6
 WHERE="','.join(str(round(c,1)) for c in d['world']['position'])"
 BEFORE=$(saved "$WHERE"); VEH=$(saved "d['world']['vehicle']"); DIST=$(saved "round(sum(v['distance'] for v in d['vehicles'].values()))")
 adb shell am force-stop $PKG
-launch; tap 128 469 45; shot device_restored
+launch
+check "starts again after a force-close" "adb shell pidof $PKG > /dev/null"
+tap 128 469 45; shot device_restored
 adb shell input keyevent KEYCODE_BACK; sleep 8
 AFTER=$(saved "$WHERE")
 echo "INFO saved before closing: $VEH at $BEFORE, $DIST m driven; after reopening: $AFTER"
@@ -117,5 +119,24 @@ check "vehicle and distance survive" "[ \"\$(saved \"d['world']['vehicle']\")\" 
 adb logcat -d > logcat.txt
 grep -E "SCRIPT ERROR|SHADER ERROR|Program linking failed|GL_MAX|FATAL EXCEPTION|Fatal signal|E godot" logcat.txt | head -20 | sed 's/^/INFO log: /'
 check "no crash or script error in the log" "! grep -qE 'SCRIPT ERROR|SHADER ERROR|Program linking failed|FATAL EXCEPTION|Fatal signal.*(drivingsim|GLThread|VkThread)' logcat.txt"
+# A crash at start-up may happen only now and then, so start many times.
+starts() {
+  local crashed=0
+  for i in $(seq 1 25); do
+    adb shell am force-stop $PKG; adb logcat -c; launch 9
+    if ! adb shell pidof $PKG > /dev/null; then
+      crashed=$((crashed + 1))
+      if [ $crashed = 1 ]; then adb logcat -d -b crash | grep -E "Fatal signal| F DEBUG" | head -40 | sed 's/^/INFO crash: /' >&2; fi
+    fi
+  done
+  echo $crashed
+}
+NEW=$(starts)
+echo "INFO this build: $NEW of 25 starts crashed"
+check "no crash in 25 starts" "[ $NEW = 0 ]"
+if [ -f previous/DrivingSim.apk ]; then
+  adb uninstall $PKG > /dev/null; adb install --abi armeabi-v7a previous/DrivingSim.apk > /dev/null
+  echo "INFO previous release (0.10.0): $(starts) of 25 starts crashed"
+fi
 echo "RESULT failures=$fail"
 exit $fail
