@@ -21,6 +21,8 @@ var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
 var gearbox := Transmission.new(Transmission.SEDAN)
+var damage := VehicleDamage.new(VehicleDamage.CAR_FRAGILITY)
+var _last_velocity := Vector3.ZERO
 
 var _controlled := false
 var _model: CarModel
@@ -31,7 +33,9 @@ var hold_still := false:
 	set(value):
 		hold_still = value
 		_held_for = 0.0
-		if not value:
+		if value:
+			damage.reset()
+		else:
 			freeze = false
 var _held_for := 0.0
 var _beam: MeshInstance3D
@@ -44,6 +48,9 @@ var _brake_was_down := false
 
 func _ready() -> void:
 	mass = 1200.0
+	# The wheels are rays, so anything touching the body itself is a knock.
+	contact_monitor = true
+	max_contacts_reported = 8
 	# Rolling and air resistance are applied below instead of Godot's damping.
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
@@ -59,7 +66,21 @@ func _ready() -> void:
 	add_child(engine_sound)
 
 
+## Impact speed: how much of the approach to a surface was taken away.
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	var worst := 0.0
+	for i in state.get_contact_count():
+		var normal := state.get_contact_local_normal(i)
+		var approach := -_last_velocity.dot(normal)
+		var stopped := (state.linear_velocity - _last_velocity).dot(normal)
+		worst = maxf(worst, minf(approach, stopped))
+	damage.impact(worst, true)
+	_last_velocity = state.linear_velocity
+
+
 func _physics_process(delta: float) -> void:
+	damage.tick(delta)
+	gearbox.damage = damage.amount
 	var throttle := 0.0
 	var brake_in := 0.0
 	var steer_in := 0.0
@@ -99,7 +120,7 @@ func _physics_process(delta: float) -> void:
 	elif _reversing:
 		drive = REVERSE_FORCE * brake_in * clampf(REVERSE_SPEED + forward_speed, 0.0, 1.0)
 	elif brake_down:
-		braking = BRAKE_FORCE * brake_in * surface_grip
+		braking = BRAKE_FORCE * brake_in * surface_grip * VehicleDamage.braking(damage.amount)
 	else:
 		var accel := gearbox.drive(road_speed, throttle, resistance + climb)
 		drive = -accel * mass / _rear_wheels.size()
@@ -128,6 +149,7 @@ func _physics_process(delta: float) -> void:
 
 	var steer_limit := minf(MAX_STEER / (1.0 + speed * 0.05),
 		atan(WHEELBASE * MAX_CORNERING / maxf(speed * speed, 1.0)))
+	steer_limit *= VehicleDamage.steering(damage.amount)
 	steering = lerpf(steering, steer_in * steer_limit, clampf(delta * 8.0, 0.0, 1.0))
 
 	engine_sound.rpm = gearbox.rev_fraction()
@@ -141,6 +163,8 @@ func set_controlled(on: bool) -> void:
 	if not on:
 		hold_still = false
 		gearbox.reset()
+	damage.reset()
+	_last_velocity = Vector3.ZERO
 
 
 func set_headlights(on: bool) -> void:

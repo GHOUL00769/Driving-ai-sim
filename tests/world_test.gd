@@ -240,6 +240,9 @@ func _drive(kind: String, route: PackedVector3Array, target: float) -> void:
 			problem = "timed out at %s" % pos
 	_check("%s drives the route" % kind, problem == "",
 		"%.1f km in %.1f min game time %s" % [travelled / 1000.0, frames / 3600.0, problem])
+	# Ordinary driving on the real map must never count as a crash.
+	_check("%s takes no damage on the route" % kind, v.damage.amount == 0.0,
+		"%d%% condition" % v.damage.condition_percent())
 	_check("%s streaming stays bounded" % kind, max_chunks <= 49, "at most %d chunks loaded" % max_chunks)
 	print("INFO memory after 1 min %.0f MB, near end %.0f MB" % [mem_early / 1048576.0, mem_late / 1048576.0])
 	for a in ACTIONS:

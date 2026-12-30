@@ -30,6 +30,7 @@ var manual := false
 var gear := 1
 var rpm := 0.0
 var reversing := false
+var damage := 0.0            # 0..1, set by the vehicle; costs power and top speed
 var notice := ""             # why a shift was refused, shown briefly
 var _cooldown := 0.0         # keeps the automatic box from hunting
 var _shifting := 0.0
@@ -47,7 +48,7 @@ func gear_count() -> int:
 
 ## Top speed of the vehicle in m/s.
 func top_speed() -> float:
-	return config.top_kmh / 3.6
+	return config.top_kmh / 3.6 * VehicleDamage.top_speed(damage)
 
 
 ## Speed (m/s) at which gear `g` reaches the redline.
@@ -153,7 +154,7 @@ func _torque(x: float) -> float:
 func _pull(speed: float, g: int, throttle: float) -> float:
 	var ratios: Array = config.ratios
 	var pull: float = config.accel_first * ratios[g - 1] / ratios[0] * throttle
-	pull *= _torque(_engine_fraction(speed, g, throttle))
+	pull *= _torque(_engine_fraction(speed, g, throttle)) * VehicleDamage.power(damage)
 	if g > 1:     # a high gear at walking pace labours
 		pull *= clampf(speed / redline_speed(g) / 0.22, 0.2, 1.0)
 	return pull

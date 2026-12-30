@@ -253,6 +253,13 @@ func _build_garage() -> void:
 		column.add_child(bar)
 		values[metric[0]] = value
 		values[metric[0] + "_bar"] = bar
+	var condition := HBoxContainer.new()
+	var condition_name := MenuStyle.label("Condition", 17, MenuStyle.DIM)
+	condition_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	condition.add_child(condition_name)
+	values.condition = MenuStyle.label("", 22, MenuStyle.TEXT, 0, 0.6)
+	condition.add_child(values.condition)
+	column.add_child(condition)
 	var note := MenuStyle.label("Measured with the game's physics on flat, dry ground.\nBars compare your two vehicles.", 14, MenuStyle.DIM)
 	column.add_child(note)
 	var spacer := Control.new()
@@ -381,6 +388,7 @@ func _refresh_vehicle() -> void:
 	var v: Dictionary = VehicleCatalog.VEHICLES[_garage_index]
 	values.vehicle_name.text = v.name.to_upper()
 	values.vehicle_type.text = v.type
+	values.condition.text = "%d%%" % roundi((1.0 - SaveGame.data().vehicles[v.id].damage) * 100.0)
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	for metric in VehicleCatalog.METRICS:
 		values[metric[0]].text = metric[2] % v[metric[0]]

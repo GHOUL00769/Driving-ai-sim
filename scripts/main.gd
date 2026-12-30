@@ -53,6 +53,10 @@ func _ready() -> void:
 	add_child(bike)
 	vehicles.append(bike)
 
+	for i in vehicles.size():
+		vehicles[i].damage.amount = SaveGame.data().vehicles[VehicleCatalog.ids()[i]].damage
+		vehicles[i].damage.hit.connect(_on_damage)
+
 	camera = CameraRig.new()
 	camera.near = 0.2
 	camera.far = 1800.0
@@ -127,6 +131,8 @@ func save_progress() -> void:
 	var at := v.global_position
 	var turn := v.global_basis.get_rotation_quaternion()
 	d.selected_vehicle = id
+	for i in vehicles.size():
+		d.vehicles[VehicleCatalog.ids()[i]].damage = vehicles[i].damage.amount
 	d.settings.first_person = camera.first_person
 	d.world.hour = day_night.hour
 	d.world.weather = weather.kind
@@ -136,6 +142,12 @@ func save_progress() -> void:
 		d.world.position = [at.x, at.y, at.z]
 		d.world.rotation = [turn.x, turn.y, turn.z, turn.w]
 	SaveGame.commit()
+
+
+## A crash is saved at once and shown in the information panel.
+func _on_damage(_added: float) -> void:
+	_hud_wait = 0.0
+	save_progress.call_deferred()
 
 
 ## The saved position, kept inside the map whatever the file says.
@@ -195,6 +207,7 @@ func _process(delta: float) -> void:
 	# The bike is checked more tightly: it must never ride inside a hillside.
 	if v.global_position.y < ground - (3.0 if v is Car else 1.5):
 		v.global_position.y = ground + 1.0
+		v.damage.reset()
 	vehicles[0].surface_grip = weather.grip()
 	_read_bike_surface()
 	# Morning mist over the forest and lake; thicker fog there on foggy days.
@@ -202,8 +215,11 @@ func _process(delta: float) -> void:
 	var damp := area == "Forest" or area == "Lake"
 	var morning := clampf(1.0 - absf(day_night.hour - 6.8) / 2.2, 0.0, 1.0)
 	weather.mist = (0.007 * morning + (0.007 if weather.kind == WeatherSystem.Kind.FOG else 0.0)) if damp else 0.0
+	var label: String = v.display_name
+	if v.damage.amount > 0.0:
+		label += " %d%%" % v.damage.condition_percent()
 	hud.update_info(
-		v.display_name,
+		label,
 		weather.kind_name(),
 		day_night.clock_text(),
 		"1st person" if camera.first_person else "3rd person",

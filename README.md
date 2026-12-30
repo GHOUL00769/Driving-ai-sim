@@ -138,3 +138,11 @@ Choose AUTOMATIC or MANUAL in Settings, or in the gear panel while driving.
 The round gear button above the handbrake opens that panel, with RPM and the
 + and − buttons (keyboard: E and Q; M changes mode).
 Per-vehicle ratios and RPM limits are in `scripts/transmission.gd`.
+
+## Damage
+
+Hitting something faster than about 14 km/h damages the vehicle you are riding;
+the harder the hit, the more. Damage lowers power, top speed, brakes and
+steering, but never stops a vehicle from driving. It is saved, shown beside the
+vehicle's name while driving and as "Condition" in the garage. Repair shops are
+not built yet.

@@ -24,10 +24,16 @@ var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
 var gearbox := Transmission.new(Transmission.MOTORCYCLE)
+var damage := VehicleDamage.new(VehicleDamage.BIKE_FRAGILITY)
+var _air_time := 0.0
 var surface_grip := 1.0     # set from the weather
 var on_road := true         # set by the game from the map
 ## Set after loading a save: stay put until a pedal is used.
-var hold_still := false
+var hold_still := false:
+	set(value):
+		hold_still = value
+		if value:
+			damage.reset()
 var slope := 0.0            # radians along the heading, positive uphill
 var grounded := false
 
@@ -97,6 +103,8 @@ func _physics_process(delta: float) -> void:
 		hand = Input.get_action_strength("handbrake")
 		steer_in = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
 
+	damage.tick(delta)
+	gearbox.damage = damage.amount
 	if hold_still and (throttle > 0.0 or brake_in > 0.0 or hand > 0.0):
 		hold_still = false
 	# As in the car: BRAKE pressed again once stopped engages reverse.
@@ -114,7 +122,7 @@ func _physics_process(delta: float) -> void:
 
 	var ratio := clampf(_fwd_speed / HANDLING_SPEED, 0.0, 1.0)
 	var turning := clampf(_fwd_speed / 8.0, -0.4, 1.0)    # reverses when backing up
-	rotate_y(steer_in * TURN_RATE * turning * (1.0 - 0.4 * ratio) * delta)
+	rotate_y(steer_in * TURN_RATE * VehicleDamage.steering(damage.amount) * turning * (1.0 - 0.4 * ratio) * delta)
 	_lean.rotation.z = lerpf(_lean.rotation.z, steer_in * MAX_LEAN * maxf(turning, 0.0),
 		clampf(delta * 6.0, 0.0, 1.0))
 	_lean.rotation.x = lerpf(_lean.rotation.x, slope if grounded else 0.0, clampf(delta * 8.0, 0.0, 1.0))
@@ -127,7 +135,11 @@ func _physics_process(delta: float) -> void:
 		_apply_forces(delta, throttle, brake_in, hand)
 	else:
 		_fwd_speed = move_toward(_fwd_speed, 0.0, 0.3 * delta)   # in the air: only drag
-	_fwd_speed = clampf(_fwd_speed, -gearbox.top_speed(), gearbox.top_speed())
+	# A damaged bike loses speed down to its lower limit, not all at once.
+	var limit := gearbox.config.top_kmh / 3.6 as float
+	_fwd_speed = clampf(_fwd_speed, -limit, limit)
+	if _fwd_speed > gearbox.top_speed():
+		_fwd_speed = move_toward(_fwd_speed, gearbox.top_speed(), 4.0 * delta)
 
 	velocity.x = forward.x * _fwd_speed
 	velocity.z = forward.z * _fwd_speed
@@ -135,13 +147,28 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 	else:
 		velocity.y -= GRAVITY * delta
+	var before := velocity
+	var was_airborne := _air_time > 0.25
 	move_and_slide()
+	_feel_impacts(before, was_airborne)
+	_air_time = 0.0 if is_on_floor() else _air_time + delta
 	_stop_at_walls(forward)
 
 	engine_sound.rpm = gearbox.rev_fraction()
 	for wheel in _model.wheels:
 		wheel.rotate_x(-_fwd_speed / 0.33 * delta)
 	engine_sound.enabled = _controlled
+
+
+## Walls and faces too steep to ride count by the speed into them; the ground
+## only after a real drop.
+func _feel_impacts(before: Vector3, was_airborne: bool) -> void:
+	for i in get_slide_collision_count():
+		var n := get_slide_collision(i).get_normal()
+		if n.y < cos(floor_max_angle):
+			damage.impact(-before.dot(n), false)
+	if was_airborne and is_on_floor():
+		damage.impact(-before.y, false)
 
 
 ## Finds the ground under both wheels and from that the slope being ridden.
@@ -197,7 +224,7 @@ func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float) 
 		var push := gearbox.drive(absf(_fwd_speed), throttle, load_)
 		_fwd_speed += minf(push, traction) * delta
 	# Brakes scale with grip; on a dry road they are as strong as before.
-	_fwd_speed = move_toward(_fwd_speed, 0.0, stopping * BRAKE_DECEL * minf(grip, 1.0) * delta)
+	_fwd_speed = move_toward(_fwd_speed, 0.0, stopping * BRAKE_DECEL * minf(grip, 1.0) * VehicleDamage.braking(damage.amount) * delta)
 	_fwd_speed = move_toward(_fwd_speed, 0.0, drag * delta)
 
 	if throttle == 0.0 and not _reversing and absf(_fwd_speed) < 0.3 and absf(downhill) < HOLD_GRAVITY:
@@ -221,6 +248,8 @@ func set_controlled(on: bool) -> void:
 		_reversing = false
 		_fwd_speed = 0.0
 		gearbox.reset()
+	damage.reset()
+	_air_time = 0.0
 
 
 func set_headlights(on: bool) -> void:
