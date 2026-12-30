@@ -33,6 +33,7 @@ var road_material: ShaderMaterial
 var glow_material: ShaderMaterial
 var streak_material: ShaderMaterial
 var chunks := {}              # Vector2i -> Node3D
+var stations: Array[Station] = []
 
 var _far_material: ShaderMaterial
 var _far_mesh: ArrayMesh
@@ -75,6 +76,11 @@ func build() -> void:
 	_build_far()
 	_build_water()
 	_build_signs()
+	for i in data.station_pos.size():
+		var station := Station.new()
+		add_child(station)
+		station.build(data, i, _scenery.materials.solid, glow_material)
+		stations.append(station)
 
 
 func height_at(x: float, z: float) -> float:
@@ -153,6 +159,8 @@ func _update_glow() -> void:
 	streak_material.set_shader_parameter("strength", 0.9 * _night * _wet)
 	for node in chunks.values():
 		_show_glow(node)
+	for station in stations:
+		station.set_night(_night > 0.02)
 
 
 func _show_glow(node: Node3D) -> void:

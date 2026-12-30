@@ -35,6 +35,26 @@ var tow_offered := false:     # shown when the tank is empty and stopped
 			tow_offered = value
 			queue_redraw()
 
+var service := "":            # the button offered where the vehicle stands
+	set(value):
+		if value != service:
+			service = value
+			queue_redraw()
+var hint := "":               # the way to the nearest station, when needed
+	set(value):
+		if value != hint:
+			hint = value
+			queue_redraw()
+var blocked := false:         # a window is open over the controls
+	set(value):
+		blocked = value
+		if value:
+			for action in _touches.values():
+				if action in HOLD_ACTIONS:
+					Input.action_release(action)
+			_touches.clear()
+			queue_redraw()
+
 var _gear := "1"
 var _rpm := 0
 var _notice := ""
@@ -87,7 +107,7 @@ func update_gear(box: Transmission) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventScreenTouch):
+	if blocked or not (event is InputEventScreenTouch):
 		return
 	var touch := event as InputEventScreenTouch
 	if touch.pressed:
@@ -128,6 +148,8 @@ func _rects() -> Dictionary:
 		out.transmission_toggle = Rect2(w - 330.0, h - 506.0, 165.0, 48.0)
 	if tow_offered:
 		out.tow = Rect2(w * 0.5 - 150.0, h - 274.0, 300.0, 86.0)
+	elif service != "":
+		out.service = Rect2(w * 0.5 - 150.0, h - 274.0, 300.0, 86.0)
 	var x := w - 100.0
 	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
 		out[action] = Rect2(x, 18.0, 82.0, 82.0)
@@ -166,7 +188,7 @@ func _draw() -> void:
 		draw_texture_rect_region(_atlas, _readout_rect(), _tile("panel"))
 		draw_texture_rect_region(_atlas, mode_rect, _tile("panel"))
 	for action in rects:
-		if action == "transmission_toggle" or action == "tow":
+		if action == "transmission_toggle" or action == "tow" or action == "service":
 			continue
 		var pressed := _touches.values().has(action) and not _disabled(action)
 		var tint: Color = ACCENT.get(action, Color.WHITE)
@@ -195,8 +217,16 @@ func _draw() -> void:
 		draw_rect(tow, Color(0.3, 0.7, 1.0), false, 3.0)
 		draw_string(font, tow.position + Vector2(0.0, -14.0), "OUT OF FUEL", HORIZONTAL_ALIGNMENT_CENTER,
 			tow.size.x, 30, Color(1.0, 0.45, 0.35))
-		draw_string(font, tow.position + Vector2(0.0, 54.0), "TOW & REFILL", HORIZONTAL_ALIGNMENT_CENTER,
-			tow.size.x, 32)
+		draw_string(font, tow.position + Vector2(0.0, 54.0), "TOW TO STATION", HORIZONTAL_ALIGNMENT_CENTER,
+			tow.size.x, 30)
+	elif service != "":
+		var pad: Rect2 = rects["service"]
+		draw_rect(pad, Color(0.05, 0.12, 0.24, 0.92))
+		draw_rect(pad, Color(0.3, 0.7, 1.0), false, 3.0)
+		draw_string(font, pad.position + Vector2(0.0, 54.0), service, HORIZONTAL_ALIGNMENT_CENTER,
+			pad.size.x, 28)
+	if hint != "":
+		draw_string(font, Vector2(18.0, 244.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.8, 0.3))
 	var q: Rect2 = rects["quality_cycle"]
 	draw_string(font, q.position + Vector2(0.0, q.size.y + 18.0), quality_name, HORIZONTAL_ALIGNMENT_CENTER,
 		q.size.x, 14)

@@ -166,6 +166,13 @@ jobs:
           timeout 360 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/fuel_test.gd 2>&1 | tee /tmp/fuel.log
           grep -q "RESULT failures=0" /tmp/fuel.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/fuel.log
 
+      - name: Station tests (sites, driving in, refuel, repair)
+        timeout-minutes: 7
+        run: |
+          set -o pipefail
+          timeout 360 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/station_test.gd 2>&1 | tee /tmp/station.log
+          grep -q "RESULT failures=0" /tmp/station.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/station.log
+
       - name: Motorcycle terrain and reverse tests
         timeout-minutes: 6
         run: |
@@ -230,6 +237,9 @@ jobs:
           timeout 150 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
             --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
             --resolution 1520x720 --script res://tests/hud_shots.gd
+          timeout 200 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
+            --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
+            --resolution 1520x720 --script res://tests/station_shots.gd
 
       - name: Import project and export release APK
         run: |

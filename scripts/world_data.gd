@@ -42,6 +42,26 @@ const ROADS := [
 	[Vector3(1900, 40, -1500), Vector3(1300, 22, -1100), Vector3(1100, 12, -600), Vector3(1200, 8, -100)],
 ]
 
+# Fuel stations. u runs along the road, d away from the road's edge.
+const PAD_U := 24.0            # half the frontage
+const PAD_DEPTH := 28.0
+const PAD_FLAT := 7.0          # ground is level this far beyond the paving
+const PAD_BLEND := 16.0
+const PUMPS_U := [-14.0, -8.0]
+const PUMP_D := 10.0
+const PUMP_REACH := 4.5
+const BAY_U := Vector2(4.5, 11.5)
+const BAY_D := Vector2(13.0, 22.0)
+# Road index and the point it should be near.
+const STATION_SITES := [[0, Vector2(950, -20)], [2, Vector2(-40, 720)], [4, Vector2(-760, -90)],
+	[1, Vector2(2350, 1250)], [8, Vector2(2560, -500)]]
+
+var station_pos := PackedVector2Array()     # on the road's centre line
+var station_x := PackedVector2Array()       # direction of u
+var station_z := PackedVector2Array()       # direction of d
+var station_half := PackedFloat32Array()
+var station_y := PackedFloat32Array()
+
 var points: Array = []          # per road: PackedVector3Array of samples
 var widths: Array[float] = []   # half width per road
 var _buckets := {}              # Vector2i -> PackedInt32Array of (road<<16 | sample)
@@ -65,6 +85,100 @@ func _init() -> void:
 	for k in [-300.0, -150.0, 0.0, 150.0, 300.0]:
 		_add_road(_sample([Vector3(k, 0, -300), Vector3(k, 0, 0), Vector3(k, 0, 300)]), 5.0)
 		_add_road(_sample([Vector3(-300, 0, k), Vector3(0, 0, k), Vector3(300, 0, k)]), 5.0)
+	for site in STATION_SITES:
+		_find_station(site[0], site[1])
+
+
+## The straight, level stretch of this road nearest `target` with open, dry
+## ground beside it, away from towns, forest and other roads.
+func _find_station(road: int, target: Vector2) -> void:
+	var pts: PackedVector3Array = points[road]
+	var half := widths[road]
+	var best := INF
+	var chosen := {}
+	for i in range(4, pts.size() - 4):
+		var p := pts[i]
+		var away := Vector2(p.x, p.z).distance_to(target)
+		if away >= best:
+			continue
+		var before := (p - pts[i - 4]) * Vector3(1, 0, 1)
+		var after := (pts[i + 4] - p) * Vector3(1, 0, 1)
+		if before.normalized().dot(after.normalized()) < 0.985 or absf(pts[i + 3].y - pts[i - 3].y) > 1.8:
+			continue
+		var along := Vector2(pts[i + 1].x - pts[i - 1].x, pts[i + 1].z - pts[i - 1].z).normalized()
+		for side in [1.0, -1.0]:
+			var depth: Vector2 = Vector2(-along.y, along.x) * side
+			var axis := Vector2(depth.y, -depth.x)       # keeps the site unmirrored
+			if _site_is_clear(Vector2(p.x, p.z), axis, depth, half, p.y):
+				best = away
+				chosen = {"at": Vector2(p.x, p.z), "x": axis, "z": depth, "y": p.y}
+				break
+	if not chosen.is_empty():
+		station_pos.append(chosen.at)
+		station_x.append(chosen.x)
+		station_z.append(chosen.z)
+		station_half.append(half)
+		station_y.append(chosen.y)
+
+
+func _site_is_clear(at: Vector2, axis: Vector2, depth: Vector2, half: float, road_y: float) -> bool:
+	for u in [-PAD_U, -12.0, 0.0, 12.0, PAD_U]:
+		for d in [5.0, 16.0, PAD_DEPTH]:
+			var p: Vector2 = at + axis * u + depth * (half + d)
+			var area := region(p.x, p.y)
+			if (area != "Countryside" and area != "Lake") or is_forest(p.x, p.y):
+				return false
+			var h := natural_height(p.x, p.y)
+			if h < WATER_Y + 1.5 or absf(h - road_y) > 9.0:
+				return false
+			# Only its own road nearby.
+			if float(road_info(p.x, p.y).dist) < half + d - 2.0:
+				return false
+	return true
+
+
+## A point in a station's own coordinates: (u, d).
+func to_station(i: int, x: float, z: float) -> Vector2:
+	var rel := Vector2(x, z) - station_pos[i]
+	return Vector2(rel.dot(station_x[i]), rel.dot(station_z[i]) - station_half[i])
+
+
+func from_station(i: int, u: float, d: float) -> Vector2:
+	return station_pos[i] + station_x[i] * u + station_z[i] * (station_half[i] + d)
+
+
+## The station whose paved lot holds this point (widened by `margin`), or -1.
+func station_at(x: float, z: float, margin := 0.0) -> int:
+	for i in station_pos.size():
+		if station_pos[i].distance_squared_to(Vector2(x, z)) > 3600.0 + margin * 200.0:
+			continue
+		var at := to_station(i, x, z)
+		if absf(at.x) <= PAD_U + margin and at.y >= -margin and at.y <= PAD_DEPTH + margin:
+			return i
+	return -1
+
+
+## "pump" beside a fuel pump, "bay" inside the repair bay, otherwise "".
+func station_zone(x: float, z: float) -> String:
+	var i := station_at(x, z)
+	if i < 0:
+		return ""
+	var at := to_station(i, x, z)
+	for u in PUMPS_U:
+		if at.distance_to(Vector2(u, PUMP_D)) <= PUMP_REACH:
+			return "pump"
+	if at.x >= BAY_U.x and at.x <= BAY_U.y and at.y >= BAY_D.x and at.y <= BAY_D.y:
+		return "bay"
+	return ""
+
+
+## Index of the closest station, or -1 if there are none.
+func nearest_station(x: float, z: float) -> int:
+	var best := -1
+	for i in station_pos.size():
+		if best < 0 or station_pos[i].distance_to(Vector2(x, z)) < station_pos[best].distance_to(Vector2(x, z)):
+			best = i
+	return best
 
 
 func _sample(ctrl: Array) -> PackedVector3Array:
@@ -149,7 +263,16 @@ func height_at(x: float, z: float) -> float:
 	var flat_to: float = info.half + 7.0
 	var road_y: float = info.y
 	var blend := clampf(20.0 + absf(h - road_y) * 1.6, 20.0, MAX_BLEND - 7.0)
-	return lerpf(road_y, h, smoothstep(flat_to, flat_to + blend, d))
+	var out := lerpf(road_y, h, smoothstep(flat_to, flat_to + blend, d))
+	# Station lots are levelled with their road.
+	for i in station_pos.size():
+		if station_pos[i].distance_squared_to(Vector2(x, z)) > 8100.0:
+			continue
+		var at := to_station(i, x, z)
+		var beyond := Vector2(maxf(absf(at.x) - PAD_U - PAD_FLAT, 0.0),
+			maxf(at.y - PAD_DEPTH - PAD_FLAT, maxf(-at.y, 0.0)))
+		out = lerpf(road_y, out, smoothstep(0.0, PAD_BLEND, beyond.length()))
+	return out
 
 
 func region(x: float, z: float) -> String:

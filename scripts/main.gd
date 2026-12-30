@@ -13,6 +13,7 @@ var vehicles: Array = []
 var active := 0
 var quality := 0
 var stats: DriveStats
+var service: ServicePanel
 var _hud_wait := 0.0
 var _save_wait := AUTOSAVE_EVERY
 var _started := false
@@ -82,6 +83,10 @@ func _ready() -> void:
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(hud)
 	hud.tapped.connect(_on_tap)
+	service = ServicePanel.new()
+	layer.add_child(service)
+	service.repair_confirmed.connect(_repair)
+	service.closed.connect(func() -> void: hud.blocked = false)
 
 	# Start in the vehicle chosen in the garage; the other stays parked.
 	var chosen := Profile.selected_vehicle()
@@ -107,7 +112,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			to_menu()
+			_back()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST:
 			save_progress()
 
@@ -147,45 +152,93 @@ func save_progress() -> void:
 	SaveGame.commit()
 
 
-## Temporary, until there are fuel stations: an empty vehicle is taken to the
-## nearest road and filled up. Damage stays.
+## Shows REFUEL beside a pump, GARAGE inside the repair bay, or a tow when the
+## tank is empty somewhere else.
+func _offer_services(v: Node3D) -> void:
+	var slow: bool = v.get_speed_kmh() < 5.0
+	var zone := world.data.station_zone(v.global_position.x, v.global_position.z)
+	var label := ""
+	if slow and zone == "pump":
+		var missing: float = v.tank.config.litres - v.tank.litres()
+		label = "TANK FULL" if missing < 0.5 else "REFUEL  %d L  ·  FREE" % ceili(missing)
+	elif slow and zone == "bay":
+		label = "GARAGE"
+	hud.service = label
+	hud.tow_offered = v.tank.is_empty() and slow and zone != "pump"
+
+
+func _use_station() -> void:
+	var v = vehicles[active]
+	if v.get_speed_kmh() >= 5.0:
+		return
+	match world.data.station_zone(v.global_position.x, v.global_position.z):
+		"pump":
+			v.tank.refill()
+			hud.speedometer.set_fuel(1.0)
+			save_progress()
+		"bay":
+			for action in HUD.HOLD_ACTIONS:
+				Input.action_release(action)
+			v.hold_still = true
+			hud.blocked = true
+			service.open(v.display_name, v.damage.amount)
+
+
+func _repair() -> void:
+	vehicles[active].damage.amount = 0.0
+	_hud_wait = 0.0
+	save_progress()
+
+
+## Back closes the garage window first, and otherwise leaves for the menu.
+func _back() -> void:
+	if service.visible:
+		service.cancel()
+	else:
+		to_menu()
+
+
+## An empty vehicle is taken to the pumps of the nearest station.
 func _tow() -> void:
 	var v = vehicles[active]
 	if not v.tank.is_empty():
 		return
-	var spot := _nearest_road(v.global_position)
-	var at: Vector3 = spot.position
+	var i := world.data.nearest_station(v.global_position.x, v.global_position.z)
+	if i < 0:
+		return
+	var spot := world.data.from_station(i, -11.0, 7.0)
+	var at := Vector3(spot.x, 0.0, spot.y)
 	world.update(at)
 	at.y = world.height_at(at.x, at.z) + (0.9 if v is Car else 0.15)
+	var along := world.data.station_x[i]
 	v.set_controlled(false)
-	v.global_transform = Transform3D(Basis(Vector3.UP, spot.yaw), at)
+	v.global_transform = Transform3D(Basis(Vector3.UP, atan2(-along.x, -along.y)), at)
 	if v is Car:
 		v.linear_velocity = Vector3.ZERO
 		v.angular_velocity = Vector3.ZERO
-	v.tank.refill()
 	v.set_controlled(true)
 	v.hold_still = true
 	camera.snap()
 	hud.tow_offered = false
-	hud.speedometer.set_fuel(1.0)
 	save_progress()
 
 
-## The closest point of any road, in its right-hand lane, facing along it.
-func _nearest_road(from: Vector3) -> Dictionary:
-	var best := INF
-	var out := {"position": Vector3(2.5, 0.0, 100.0), "yaw": 0.0}
-	for road in world.data.points:
-		for i in road.size() - 1:
-			var a: Vector3 = road[i]
-			var away := Vector2(a.x - from.x, a.z - from.z).length_squared()
-			if away < best:
-				var along: Vector3 = road[i + 1] - a
-				along.y = 0.0
-				along = along.normalized()
-				best = away
-				out = {"position": a + along.cross(Vector3.UP) * 2.5, "yaw": atan2(-along.x, -along.z)}
-	return out
+## "Fuel 1.2 km, left" once the tank is getting low.
+func _station_hint(v: Node3D) -> String:
+	if v.tank.level > 0.25:
+		return ""
+	var i := world.data.nearest_station(v.global_position.x, v.global_position.z)
+	if i < 0:
+		return ""
+	var spot := world.data.from_station(i, 0.0, 10.0)
+	var to := Vector3(spot.x, v.global_position.y, spot.y) - v.global_position
+	if to.length() < 40.0:
+		return ""
+	var local: Vector3 = v.global_basis.inverse() * to
+	var angle := atan2(local.x, -local.z)          # positive = right
+	var way := "ahead" if absf(angle) < 0.8 else ("behind" if absf(angle) > 2.3 else ("right" if angle > 0.0 else "left"))
+	var far := "%d m" % (roundi(to.length() / 50.0) * 50) if to.length() < 950.0 else "%.1f km" % (to.length() / 1000.0)
+	return "Fuel station %s, %s" % [far, way]
 
 
 ## A crash is saved at once and shown in the information panel.
@@ -239,9 +292,9 @@ func _process(delta: float) -> void:
 	day_night.weather_mult = weather.light_multiplier()
 	day_night.weather_darkness = weather.darkness()
 	var v = vehicles[active]
+	_offer_services(v)
 	hud.speedometer.follow(v.get_speed_kmh(), delta)    # every frame, for smooth figures
 	hud.speedometer.set_fuel(v.tank.level)
-	hud.tow_offered = v.tank.is_empty() and v.get_speed_kmh() < 5.0
 	if not hud.shows_gear(v.gearbox):
 		hud.update_gear(v.gearbox)    # a shift is shown at once
 	_hud_wait -= delta
@@ -271,11 +324,14 @@ func _process(delta: float) -> void:
 		"1st person" if camera.first_person else "3rd person",
 		world.data.region(v.global_position.x, v.global_position.z))
 	hud.update_gear(v.gearbox)
+	hud.hint = _station_hint(v)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		to_menu()
+		_back()
+	if service.visible:
+		return
 	for action in HUD.TAP_ACTIONS:
 		if event.is_action_pressed(action):
 			_on_tap(action)
@@ -295,6 +351,8 @@ func _on_tap(action: String) -> void:
 			GraphicsSettings.save_level(quality)
 		"tow":
 			_tow()
+		"service":
+			_use_station()
 		"transmission_toggle":
 			Profile.set_manual_gears(not Profile.manual_gears())
 			_apply_transmission()

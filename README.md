@@ -152,6 +152,11 @@ not built yet.
 The sedan holds 45 L and the motorcycle 12 L, good for roughly 35 to 45 km of
 steady driving. Hard acceleration, hills, soft ground and damage use more. The
 level is shown under the speed and saved. With an empty tank the engine stops;
-once the vehicle is nearly still, TOW & REFILL takes it to the nearest road and
-fills it (a temporary measure until fuel stations exist). Ranges are set in
+once the vehicle is nearly still, TOW TO STATION takes it to the nearest pumps. Ranges are set in
 `scripts/fuel_tank.gd`.
+
+## Fuel stations and repair garages
+
+Five stations stand beside countryside and lake roads. Stop next to a pump to
+REFUEL, or inside the open repair bay for GARAGE. Both are free until the cash
+system exists. When fuel is low the screen shows the way to the nearest one.

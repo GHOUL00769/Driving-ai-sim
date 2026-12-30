@@ -215,10 +215,13 @@ func _in_game() -> void:
 	var from := car.global_position
 	await _tap(game, hud._rects().tow.get_center())
 	await _wait(1.5)
-	var road: Dictionary = game.world.data.road_info(car.global_position.x, car.global_position.z)
-	_check("TOW puts it upright on the nearest road", road.dist <= road.half and car.global_basis.y.y > 0.9,
-		"%.1f m from the middle, towed %.0f m" % [road.dist, from.distance_to(car.global_position)])
-	_check("and fills the tank", car.tank.level > 0.99 and not hud.tow_offered)
+	var zone: String = game.world.data.station_zone(car.global_position.x, car.global_position.z)
+	_check("TOW puts it upright beside a station pump", zone == "pump" and car.global_basis.y.y > 0.9,
+		"zone '%s', towed %.0f m" % [zone, from.distance_to(car.global_position)])
+	_check("the tank is still empty, with REFUEL offered", car.tank.is_empty() and hud.service.begins_with("REFUEL")
+		and not hud.tow_offered, hud.service)
+	await _tap(game, hud._rects().service.get_center())
+	_check("REFUEL fills the tank", car.tank.level > 0.99)
 	_check("without repairing or damaging it", car.damage.amount == 0.2, "%.2f" % car.damage.amount)
 	var start := car.global_position
 	Input.action_press("throttle")

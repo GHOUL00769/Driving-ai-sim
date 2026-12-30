@@ -193,7 +193,8 @@ static func _scenery(data: WorldData, c: Vector2i, out: Dictionary) -> void:
 			var s := rng.randf_range(0.75, 1.35)
 			var info := data.road_info(x, z)
 			var road_dist: float = info.dist
-			if road_dist < info.half + 5.0 or Vector2(x, z).length() < WorldData.CITY_RADIUS:
+			if road_dist < info.half + 5.0 or Vector2(x, z).length() < WorldData.CITY_RADIUS \
+					or data.station_at(x, z, 8.0) >= 0:
 				continue
 			var region := data.region(x, z)
 			var y := data.height_at(x, z)
@@ -270,6 +271,8 @@ static func _roadside(data: WorldData, lo: Vector2, out: Dictionary) -> void:
 					var centre := p + side * (half - 2.6) * flip + Vector3.UP * (ROAD_LIFT + 0.08)
 					_glow(out, "glow", centre, forward, 8.0, 9.0)
 					_glow(out, "streak", centre - side * 0.8 * flip + Vector3.UP * 0.02, forward, 1.2, 12.0)
+			elif data.station_at(p.x, p.z, 8.0) >= 0:
+				continue                       # no fences or posts across a forecourt
 			elif region == "Mountains" or region == "Forest" or region == "Lake":
 				var yaw := atan2(along.x, along.z)
 				for s in PackedFloat32Array([1.0, -1.0]):
