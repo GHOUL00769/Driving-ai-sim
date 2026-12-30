@@ -105,6 +105,14 @@ func _notification(what: int) -> void:
 			save_progress()
 
 
+## Tells the motorcycle whether its tyres are on a road or on open ground.
+func _read_bike_surface() -> void:
+	var bike: Motorcycle = vehicles[1]
+	var road := world.data.road_info(bike.global_position.x, bike.global_position.z)
+	bike.on_road = road.dist <= road.half + 2.0
+	bike.surface_grip = weather.grip()
+
+
 ## Puts the current drive into the save and writes it. Purchases, refuelling,
 ## repairs and missions must call this too when those systems are added.
 func save_progress() -> void:
@@ -156,8 +164,7 @@ func _place_saved(v: Node3D) -> void:
 		at.y = world.height_at(at.x, at.z) + (0.9 if v is Car else 0.15)
 	at.y = maxf(at.y, world.height_at(at.x, at.z) + (0.3 if v is Car else 0.0))
 	v.global_transform = Transform3D(basis, at)
-	if v is Car:
-		v.hold_still = true
+	v.hold_still = true
 	camera.snap()
 
 
@@ -181,9 +188,11 @@ func _process(delta: float) -> void:
 	_hud_wait = 0.2
 	# Safety net: put a vehicle back if it ever ends up under the ground.
 	var ground := world.height_at(v.global_position.x, v.global_position.z)
-	if v.global_position.y < ground - 3.0:
+	# The bike is checked more tightly: it must never ride inside a hillside.
+	if v.global_position.y < ground - (3.0 if v is Car else 1.5):
 		v.global_position.y = ground + 1.0
 	vehicles[0].surface_grip = weather.grip()
+	_read_bike_surface()
 	# Morning mist over the forest and lake; thicker fog there on foggy days.
 	var area := world.data.region(v.global_position.x, v.global_position.z)
 	var damp := area == "Forest" or area == "Lake"

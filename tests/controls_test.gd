@@ -39,7 +39,7 @@ func _test_vehicle(kind: String) -> void:
 		"speed=%.2f lowest=%.2f" % [_forward_speed(), min_fwd])
 	_press([])
 
-	if kind == "car":
+	if kind == "car" or kind == "motorcycle":
 		await _wait(0.3)
 		await _hold(["brake"], 2.0)
 		_check(kind, "BRAKE pressed again when stopped reverses", _forward_speed() < -1.0,

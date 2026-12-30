@@ -1,7 +1,7 @@
 class_name Motorcycle
 extends CharacterBody3D
-## Arcade motorcycle: steering depends on speed, the body leans into turns,
-## and it rides on the terrain collider.
+## Motorcycle: steering depends on speed, the body leans into turns, and two
+## wheel rays read the ground so that slopes and grip decide what it can climb.
 
 const MAX_SPEED := 40.0
 const DRIVE_ACCEL := 9.0
@@ -11,10 +11,28 @@ const TURN_RATE := 1.7
 const MAX_LEAN := 0.45
 const GRAVITY := 9.8
 
+const ROAD_GRIP := 1.0          # tyre friction coefficient, dry asphalt
+const OFFROAD_GRIP := 0.55      # grass, earth and rock
+const OFFROAD_DRAG := 2.0       # soft ground holds the wheels back...
+const OFFROAD_DRAG_SQ := 0.004  # ...more the faster they go
+const REVERSE_SPEED := 2.5      # pushed back with the feet
+const REVERSE_ACCEL := 2.5
+const HOLD_GRAVITY := 1.6       # the rider's feet hold it up to about 9 degrees
+const HALF_WHEELBASE := 0.7
+
 var display_name := "Motorcycle"
 var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
+var surface_grip := 1.0     # set from the weather
+var on_road := true         # set by the game from the map
+## Set after loading a save: stay put until a pedal is used.
+var hold_still := false
+var slope := 0.0            # radians along the heading, positive uphill
+var grounded := false
+
+var _reversing := false
+var _brake_was_down := false
 
 var _controlled := false
 var _model: BikeModel
@@ -29,6 +47,7 @@ var _lights_on := false
 
 func _ready() -> void:
 	floor_snap_length = 0.6   # stay on the road over crests
+	floor_max_angle = deg_to_rad(42.0)   # anything steeper is a wall
 	var col := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.35
@@ -71,27 +90,44 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	var throttle := 0.0
 	var brake_in := 0.0
+	var hand := 0.0
 	var steer_in := 0.0
 	if _controlled:
 		throttle = Input.get_action_strength("throttle")
-		brake_in = Input.get_action_strength("brake") + Input.get_action_strength("handbrake")
+		brake_in = Input.get_action_strength("brake")
+		hand = Input.get_action_strength("handbrake")
 		steer_in = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
-	brake_in = clampf(brake_in, 0.0, 1.0)
 
-	var ratio := clampf(_fwd_speed / MAX_SPEED, 0.0, 1.0)
-	var low_speed := clampf(_fwd_speed / 8.0, 0.0, 1.0)
-	rotate_y(steer_in * TURN_RATE * low_speed * (1.0 - 0.4 * ratio) * delta)
-	_lean.rotation.z = lerpf(_lean.rotation.z, steer_in * MAX_LEAN * low_speed, clampf(delta * 6.0, 0.0, 1.0))
-
-	var limiter := clampf(1.0 - ratio, 0.0, 1.0)
-	_fwd_speed += throttle * DRIVE_ACCEL * limiter * delta
-	_fwd_speed = move_toward(_fwd_speed, 0.0, brake_in * BRAKE_DECEL * delta)
-	_fwd_speed = move_toward(_fwd_speed, 0.0, ROLL_DRAG * delta)
-	_fwd_speed = clampf(_fwd_speed, 0.0, MAX_SPEED)
+	if hold_still and (throttle > 0.0 or brake_in > 0.0 or hand > 0.0):
+		hold_still = false
+	# As in the car: BRAKE pressed again once stopped engages reverse.
+	var brake_down := brake_in > 0.0
+	if brake_down and not _brake_was_down and _fwd_speed < 0.5 and hand == 0.0:
+		_reversing = true
+	if throttle > 0.0 or hand > 0.0:
+		_reversing = false
+	_brake_was_down = brake_down
 
 	var forward := -global_transform.basis.z
 	forward.y = 0.0
 	forward = forward.normalized()
+	_read_ground(forward)
+
+	var ratio := clampf(_fwd_speed / MAX_SPEED, 0.0, 1.0)
+	var turning := clampf(_fwd_speed / 8.0, -0.4, 1.0)    # reverses when backing up
+	rotate_y(steer_in * TURN_RATE * turning * (1.0 - 0.4 * ratio) * delta)
+	_lean.rotation.z = lerpf(_lean.rotation.z, steer_in * MAX_LEAN * maxf(turning, 0.0),
+		clampf(delta * 6.0, 0.0, 1.0))
+	_lean.rotation.x = lerpf(_lean.rotation.x, slope if grounded else 0.0, clampf(delta * 8.0, 0.0, 1.0))
+
+	if hold_still:
+		_fwd_speed = 0.0
+	elif grounded:
+		_apply_forces(delta, throttle, brake_in, hand, ratio)
+	else:
+		_fwd_speed = move_toward(_fwd_speed, 0.0, 0.3 * delta)   # in the air: only drag
+	_fwd_speed = clampf(_fwd_speed, -MAX_SPEED, MAX_SPEED)
+
 	velocity.x = forward.x * _fwd_speed
 	velocity.z = forward.z * _fwd_speed
 	if is_on_floor():
@@ -99,6 +135,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
+	_stop_at_walls(forward)
 
 	var rpm_target := clampf(throttle * 0.6 + ratio * 0.4, 0.0, 1.0)
 	_rpm = lerpf(_rpm, rpm_target, clampf(delta * 6.0, 0.0, 1.0))
@@ -108,8 +145,74 @@ func _physics_process(delta: float) -> void:
 	engine_sound.enabled = _controlled
 
 
+## Finds the ground under both wheels and from that the slope being ridden.
+func _read_ground(forward: Vector3) -> void:
+	var space := get_world_3d().direct_space_state
+	var hits := []
+	for offset in [HALF_WHEELBASE, -HALF_WHEELBASE]:
+		var at: Vector3 = global_position + forward * offset
+		var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.0, at + Vector3.DOWN * 1.6)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		# Only ground counts, not the face or top edge of an obstacle far above.
+		var usable: bool = not hit.is_empty() and hit.normal.y > 0.4 and hit.position.y - global_position.y < 0.8
+		hits.append(hit.position.y if usable else null)
+	grounded = is_on_floor()
+	for y in hits:
+		if y != null and global_position.y - y < 0.45:
+			grounded = true
+	if hits[0] != null and hits[1] != null:
+		slope = clampf(atan2(hits[0] - hits[1], HALF_WHEELBASE * 2.0), -1.0, 1.0)
+	elif is_on_floor():
+		var n := get_floor_normal()
+		slope = clampf(atan2(-n.dot(forward), n.y), -1.0, 1.0)
+	else:
+		slope = 0.0
+
+
+func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float, ratio: float) -> void:
+	var grip := (ROAD_GRIP if on_road else OFFROAD_GRIP) * surface_grip
+	var traction := grip * GRAVITY * cos(slope)      # the most the tyres can push
+	var downhill := -GRAVITY * sin(slope)            # gravity along the heading
+	var drag := ROLL_DRAG
+	if not on_road:
+		drag = OFFROAD_DRAG + OFFROAD_DRAG_SQ * _fwd_speed * _fwd_speed
+
+	_fwd_speed += downhill * delta
+	var stopping := hand
+	if _reversing:
+		if brake_in > 0.0 and _fwd_speed > -REVERSE_SPEED:
+			_fwd_speed -= minf(brake_in * REVERSE_ACCEL, traction) * delta
+		elif brake_in == 0.0:
+			stopping = maxf(stopping, 0.2)           # feet down: come to rest
+	else:
+		stopping = maxf(stopping, brake_in)
+		var push := throttle * DRIVE_ACCEL * clampf(1.0 - ratio, 0.0, 1.0)
+		_fwd_speed += minf(push, traction) * delta
+	# Brakes scale with grip; on a dry road they are as strong as before.
+	_fwd_speed = move_toward(_fwd_speed, 0.0, stopping * BRAKE_DECEL * minf(grip, 1.0) * delta)
+	_fwd_speed = move_toward(_fwd_speed, 0.0, drag * delta)
+
+	if throttle == 0.0 and not _reversing and absf(_fwd_speed) < 0.3 and absf(downhill) < HOLD_GRAVITY:
+		_fwd_speed = 0.0
+
+
+## Running into a wall or a face too steep to ride takes the speed away.
+func _stop_at_walls(forward: Vector3) -> void:
+	for i in get_slide_collision_count():
+		var n := get_slide_collision(i).get_normal()
+		if n.y < cos(floor_max_angle) and n.dot(forward) * signf(_fwd_speed) < -0.25:
+			var real := get_real_velocity().dot(forward)
+			_fwd_speed = clampf(real, minf(_fwd_speed, 0.0), maxf(_fwd_speed, 0.0))
+			return
+
+
 func set_controlled(on: bool) -> void:
 	_controlled = on
+	if not on:
+		hold_still = false
+		_reversing = false
+		_fwd_speed = 0.0
 
 
 func set_headlights(on: bool) -> void:
@@ -124,7 +227,7 @@ func set_headlight_count(count: int) -> void:
 
 
 func get_speed_kmh() -> float:
-	return _fwd_speed * 3.6
+	return absf(_fwd_speed) * 3.6
 
 
 func set_first_person(on: bool) -> void:

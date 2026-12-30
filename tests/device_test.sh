@@ -33,7 +33,7 @@ if [ -f previous/DrivingSim.apk ]; then
   tap 692 79                                 # graphics LOW -> MEDIUM
   adb shell input keyevent KEYCODE_BACK; sleep 8
   adb shell am force-stop $PKG
-  OLD_DISTANCE=$(adb shell cat /data/data/$PKG/files/stats.cfg | tr -d '\r' | sed -n 's/^distance=//p' | head -1)
+  OLD_DISTANCE=$(saved "d['vehicles']['sedan']['distance']")
   echo "INFO old version recorded ${OLD_DISTANCE} m"
   check "new release installs over the previous one" "adb install -r --abi armeabi-v7a DrivingSim.apk"
   launch
