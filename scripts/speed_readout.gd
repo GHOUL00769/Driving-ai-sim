@@ -5,7 +5,9 @@ extends Control
 ## node so that only this small box is redrawn while the number changes.
 ## It only reads the speed; the vehicle is never touched.
 
-const EASE_TIME := 0.08       # seconds; the display trails by about this much
+# Seconds the display trails by. Shorter when slowing, so braking never lags.
+const EASE_UP := 0.08
+const EASE_DOWN := 0.05
 
 var shown := 0.0              # km/h currently on screen (unrounded)
 var _value := 0
@@ -19,7 +21,8 @@ func _init() -> void:
 
 ## Call every frame with the vehicle's real speed.
 func follow(kmh: float, delta: float) -> void:
-	shown = lerpf(shown, kmh, 1.0 - exp(-delta / EASE_TIME))
+	var ease_time := EASE_DOWN if kmh < shown else EASE_UP
+	shown = lerpf(shown, kmh, 1.0 - exp(-delta / ease_time))
 	if absf(shown - kmh) < 0.05 or (kmh < 0.5 and shown < 1.0):
 		shown = kmh
 	_refresh()

@@ -81,7 +81,7 @@ func _speedometer(label: String) -> void:
 		Input.action_release(phase[0])
 	_check("%s: speed counts through the numbers" % label, peak > 25.0 and worst_step <= 3,
 		"largest jump %d km/h, top %.0f" % [worst_step, peak])
-	_check("%s: display stays close to the real speed" % label, worst_lag < 9.0, "%.1f km/h at most" % worst_lag)
+	_check("%s: display stays close to the real speed" % label, worst_lag < 7.0, "%.1f km/h at most" % worst_lag)
 	await _wait(1.0)
 	_check("%s: settles at 0 when stopped" % label, meter.value() == 0 and v.get_speed_kmh() < 0.5,
 		"shows %d, real %.2f" % [meter.value(), v.get_speed_kmh()])

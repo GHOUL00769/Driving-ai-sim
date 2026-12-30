@@ -65,14 +65,20 @@ func update_info(vehicle: String, weather_name: String, clock: String, cam: Stri
 	queue_redraw()
 
 
+## True while the button and panel show this gearbox's gear and message.
+func shows_gear(box: Transmission) -> bool:
+	return box.gear_label() == _gear and box.notice == _notice
+
+
 func update_gear(box: Transmission) -> void:
 	var rpm := roundi(box.rpm / 100.0) * 100
-	if box.gear_label() == _gear and rpm == _rpm and box.notice == _notice:
-		return
+	# With the panel closed the RPM is not on screen, so it causes no redraw.
+	var redraw := not shows_gear(box) or (gear_open and rpm != _rpm)
 	_gear = box.gear_label()
 	_rpm = rpm
 	_notice = box.notice
-	queue_redraw()
+	if redraw:
+		queue_redraw()
 
 
 func _input(event: InputEvent) -> void:

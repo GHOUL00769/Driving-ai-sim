@@ -184,6 +184,8 @@ func _process(delta: float) -> void:
 	day_night.weather_darkness = weather.darkness()
 	var v = vehicles[active]
 	hud.speedometer.follow(v.get_speed_kmh(), delta)    # every frame, for smooth figures
+	if not hud.shows_gear(v.gearbox):
+		hud.update_gear(v.gearbox)    # a shift is shown at once
 	_hud_wait -= delta
 	if _hud_wait > 0.0:
 		return
