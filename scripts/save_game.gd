@@ -167,6 +167,8 @@ static func _sanitise(d: Dictionary) -> Dictionary:
 	d.settings.master = clampf(d.settings.master, 0.0, 1.0)
 	d.settings.sfx = clampf(d.settings.sfx, 0.0, 1.0)
 	d.settings.sensitivity = clampf(d.settings.sensitivity, 0.4, 2.0)
+	if d.settings.transmission != "manual":
+		d.settings.transmission = "automatic"
 	d.world.hour = fposmod(d.world.hour, 24.0)
 	return d
 

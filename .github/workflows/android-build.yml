@@ -138,6 +138,13 @@ jobs:
           run -- verify | tee -a /tmp/save.log
           test "$(grep -c "RESULT failures=0" /tmp/save.log)" = 3 && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/save.log
 
+      - name: Transmission tests (automatic and manual)
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          timeout 450 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/transmission_test.gd 2>&1 | tee /tmp/gears.log
+          grep -q "RESULT failures=0" /tmp/gears.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/gears.log
+
       - name: Motorcycle terrain and reverse tests
         timeout-minutes: 6
         run: |
@@ -244,11 +251,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: DrivingSim
-      - name: Fetch the previous release (0.9.0) to test updating over it
+      - name: Fetch the previous release (0.10.0) to test updating over it
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 52561586874 -R "$GITHUB_REPOSITORY" -n DrivingSim -D previous
+        run: gh run download 52695087879 -R "$GITHUB_REPOSITORY" -n DrivingSim -D previous
       - name: Image tools for screenshots
         run: command -v convert || { sudo apt-get update && sudo apt-get install -y imagemagick; }
       - name: Enable KVM

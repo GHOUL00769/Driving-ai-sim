@@ -92,11 +92,11 @@ func _run() -> void:
 
 	# Garage.
 	await _click("garage")
-	_check("garage shows car figures", menu.values.vehicle_name.text == "SEDAN" and menu.values.top_kmh.text == "56 km/h",
+	_check("garage shows car figures", menu.values.vehicle_name.text == "SEDAN" and menu.values.top_kmh.text == "120 km/h",
 		menu.values.top_kmh.text)
 	await _click("next")
 	_check("next shows the motorcycle model", _model_is("BikeModel") and not _model_is("CarModel"))
-	_check("information updates", menu.values.vehicle_name.text == "MOTORCYCLE" and menu.values.top_kmh.text == "125 km/h",
+	_check("information updates", menu.values.vehicle_name.text == "MOTORCYCLE" and menu.values.top_kmh.text == "120 km/h",
 		menu.values.top_kmh.text)
 	await _click("previous")
 	_check("previous goes back to the car", _model_is("CarModel"))
@@ -121,6 +121,12 @@ func _run() -> void:
 	await _click("quality_0")
 	_check("changing quality keeps the other settings", is_equal_approx(Profile.master_volume(), 0.5)
 		and Profile.selected_vehicle() == 1)
+	_check("automatic gears by default", menu.buttons.gears_automatic.button_pressed)
+	await _click("gears_manual")
+	_check("MANUAL gearbox saved", Profile.manual_gears() and menu.buttons.gears_manual.button_pressed
+		and not menu.buttons.gears_automatic.button_pressed)
+	await _click("gears_automatic")
+	_check("AUTOMATIC gearbox saved", not Profile.manual_gears())
 	await _click("settings_back")
 
 	# Statistics before driving.

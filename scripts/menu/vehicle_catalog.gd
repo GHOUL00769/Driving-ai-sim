@@ -5,10 +5,10 @@ extends RefCounted
 ## ground; tests/measure.gd fails the build if they stop matching.
 
 const VEHICLES := [
-	{"id": "sedan", "name": "Sedan", "type": "Car · rear-wheel drive · handbrake",
-		"top_kmh": 56.3, "accel_s": 7.28, "brake_m": 7.20, "circle_m": 13.83},
-	{"id": "motorcycle", "name": "Motorcycle", "type": "Motorcycle · leans into turns",
-		"top_kmh": 124.8, "accel_s": 1.72, "brake_m": 2.57, "circle_m": 10.12},
+	{"id": "sedan", "name": "Sedan", "type": "Car · rear-wheel drive · 5 gears",
+		"top_kmh": 120.0, "accel_s": 3.20, "brake_m": 7.20, "circle_m": 13.83},
+	{"id": "motorcycle", "name": "Motorcycle", "type": "Motorcycle · leans into turns · 6 gears",
+		"top_kmh": 120.0, "accel_s": 1.72, "brake_m": 2.57, "circle_m": 10.12},
 ]
 
 # key, label, unit format, whether a smaller number is better

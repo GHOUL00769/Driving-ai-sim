@@ -1,14 +1,18 @@
 class_name Car
 extends VehicleBody3D
 ## Four-wheel car built entirely in code: rear-wheel drive, front steering,
-## a speed-limited engine, handbrake and a procedural engine sound.
+## a five-speed gearbox, handbrake and a procedural engine sound.
 
-const ENGINE_FORCE := 1600.0    # force per driven wheel (N)
+const REVERSE_FORCE := 800.0    # force per driven wheel (N)
+const REVERSE_SPEED := 7.0      # m/s
 const BRAKE_FORCE := 40.0
 const HANDBRAKE_FORCE := 40.0   # rear wheels only
 const PARK_BRAKE := 8.0         # light brake when the car is not being driven
 const MAX_STEER := 0.55         # radians at standstill
-const MAX_SPEED := 38.0         # m/s (about 137 km/h)
+const ROLL_DRAG := 0.15         # m/s2
+const AIR_DRAG := 0.00035       # times speed squared
+const WHEELBASE := 2.7
+const MAX_CORNERING := 14.0     # m/s2; limits the steering angle at speed
 const GRIP_NORMAL := 10.5
 const GRIP_HANDBRAKE := 2.5
 
@@ -16,6 +20,7 @@ var display_name := "Sedan"
 var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
+var gearbox := Transmission.new(Transmission.SEDAN)
 
 var _controlled := false
 var _model: CarModel
@@ -33,13 +38,15 @@ var _beam: MeshInstance3D
 var _lights_on := false
 var _headlights: Array[SpotLight3D] = []
 var _rear_wheels: Array[VehicleWheel3D] = []
-var _rpm := 0.0
 var _reversing := false
 var _brake_was_down := false
 
 
 func _ready() -> void:
 	mass = 1200.0
+	# Rolling and air resistance are applied below instead of Godot's damping.
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = 0.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, -0.35, 0.0)
 	_build_body()
@@ -74,6 +81,15 @@ func _physics_process(delta: float) -> void:
 		_reversing = false
 	_brake_was_down = brake_down
 
+	# The gearbox needs to know what the engine is working against.
+	var road_speed := absf(forward_speed)
+	var climb := 9.8 * -global_transform.basis.z.y
+	var resistance := ROLL_DRAG + AIR_DRAG * speed * speed
+	if throttle < 0.05 and not _reversing:
+		resistance += gearbox.engine_braking(road_speed)
+	gearbox.reversing = _reversing
+	gearbox.update(delta, road_speed, throttle, resistance + climb)
+
 	# VehicleBody3D pushes toward +Z for a positive force, and this car faces -Z,
 	# so driving forward needs a negative force. Brakes only act at zero force.
 	var drive := 0.0
@@ -81,12 +97,12 @@ func _physics_process(delta: float) -> void:
 	if hand > 0.0:
 		pass
 	elif _reversing:
-		drive = ENGINE_FORCE * 0.5 * brake_in
+		drive = REVERSE_FORCE * brake_in * clampf(REVERSE_SPEED + forward_speed, 0.0, 1.0)
 	elif brake_down:
 		braking = BRAKE_FORCE * brake_in * surface_grip
 	else:
-		var limiter := clampf(1.0 - speed / MAX_SPEED, 0.0, 1.0)
-		drive = -ENGINE_FORCE * throttle * limiter
+		var accel := gearbox.drive(road_speed, throttle, resistance + climb)
+		drive = -accel * mass / _rear_wheels.size()
 	if hold_still:
 		if _controlled and (throttle > 0.0 or brake_in > 0.0 or hand > 0.0):
 			hold_still = false
@@ -100,20 +116,23 @@ func _physics_process(delta: float) -> void:
 				freeze = true
 	engine_force = drive
 	brake = braking
+	if not freeze and speed > 0.5:
+		# Above the top speed (downhill) the governor also holds the car back.
+		var slow := resistance + maxf(speed - gearbox.top_speed(), 0.0) * 4.0
+		apply_central_force(-linear_velocity / speed * slow * mass)
 
 	for wheel in _rear_wheels:
 		wheel.wheel_friction_slip = lerpf(GRIP_NORMAL * surface_grip * surface_grip, GRIP_HANDBRAKE, hand)
 		if hand > 0.0:
 			wheel.brake = HANDBRAKE_FORCE * hand
 
-	var steer_limit := MAX_STEER / (1.0 + speed * 0.05)
+	var steer_limit := minf(MAX_STEER / (1.0 + speed * 0.05),
+		atan(WHEELBASE * MAX_CORNERING / maxf(speed * speed, 1.0)))
 	steering = lerpf(steering, steer_in * steer_limit, clampf(delta * 8.0, 0.0, 1.0))
 
-	var rpm_target := clampf(throttle * 0.7 + speed / MAX_SPEED * 0.3, 0.0, 1.0)
-	_rpm = lerpf(_rpm, rpm_target, clampf(delta * 6.0, 0.0, 1.0))
-	engine_sound.rpm = _rpm
+	engine_sound.rpm = gearbox.rev_fraction()
 	_model.steering_wheel.rotation.z = steering * 5.0
-	_model.needle.rotation.z = lerpf(2.2, -2.2, clampf(speed / MAX_SPEED, 0.0, 1.0))
+	_model.needle.rotation.z = lerpf(2.2, -2.2, clampf(speed / gearbox.top_speed(), 0.0, 1.0))
 	engine_sound.enabled = _controlled
 
 
@@ -121,6 +140,7 @@ func set_controlled(on: bool) -> void:
 	_controlled = on
 	if not on:
 		hold_still = false
+		gearbox.reset()
 
 
 func set_headlights(on: bool) -> void:

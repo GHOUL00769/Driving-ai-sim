@@ -10,6 +10,14 @@ static func set_setting(key: String, value: Variant) -> void:
 	SaveGame.commit()
 
 
+static func manual_gears() -> bool:
+	return SaveGame.data().settings.transmission == "manual"
+
+
+static func set_manual_gears(on: bool) -> void:
+	set_setting("transmission", "manual" if on else "automatic")
+
+
 static func master_volume() -> float:
 	return SaveGame.data().settings.master
 

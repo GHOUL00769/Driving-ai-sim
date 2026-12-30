@@ -7,10 +7,12 @@ extends Control
 signal tapped(action: String)
 
 const HOLD_ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
-const TAP_ACTIONS := ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]
+const TAP_ACTIONS := ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle",
+	"gear_up", "gear_down", "transmission_toggle"]
 const TILE := 128
 const ICONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake",
-	"camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle", "dial", "panel"]
+	"camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle", "dial", "panel",
+	"gear_up", "gear_down"]
 const ACCENT := {"throttle": Color(0.25, 0.85, 0.45), "brake": Color(0.95, 0.3, 0.25),
 	"handbrake": Color(1.0, 0.7, 0.2)}
 
@@ -19,6 +21,15 @@ var quality_name := "LOW":
 		quality_name = value
 		queue_redraw()
 
+var manual := false:       # shows the gear buttons
+	set(value):
+		manual = value
+		queue_redraw()
+
+var _gear := "1"
+var _rpm := 0
+var _revs := 0.0
+var _notice := ""
 var _atlas: ImageTexture
 var _touches: Dictionary = {}
 var _speed := 0
@@ -50,6 +61,22 @@ func update_info(kmh: float, vehicle: String, weather_name: String, clock: Strin
 	_cpu = roundi((Performance.get_monitor(Performance.TIME_PROCESS) 
 		+ Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
 	queue_redraw()
+
+
+func update_gear(box: Transmission) -> void:
+	var rpm := roundi(box.rpm / 100.0) * 100
+	if box.gear_label() == _gear and rpm == _rpm and box.notice == _notice:
+		return
+	_gear = box.gear_label()
+	_rpm = rpm
+	_revs = clampf(box.rpm / box.config.redline_rpm, 0.0, 1.0)
+	_notice = box.notice
+	queue_redraw()
+
+
+## The gear and RPM box under the speedometer; tapping it changes the mode.
+func _gear_rect() -> Rect2:
+	return Rect2(size.x * 0.5 - 110.0, 172.0, 220.0, 74.0)
 
 
 func _input(event: InputEvent) -> void:
@@ -84,6 +111,10 @@ func _rects() -> Dictionary:
 		"throttle": Rect2(w - 185.0, h - 200.0, 170.0, 170.0),
 		"handbrake": Rect2(w - 155.0, h - 325.0, 110.0, 110.0),
 	}
+	out.transmission_toggle = _gear_rect()
+	if manual:
+		out.gear_up = Rect2(w - 285.0, h - 420.0, 110.0, 110.0)
+		out.gear_down = Rect2(w - 285.0, h - 300.0, 110.0, 110.0)
 	var x := w - 100.0
 	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
 		out[action] = Rect2(x, 18.0, 82.0, 82.0)
@@ -110,7 +141,11 @@ func _draw() -> void:
 	# All atlas quads first, then all text, so each batches together.
 	draw_texture_rect_region(_atlas, Rect2(14.0, 14.0, 330.0, 92.0), _tile("panel"))
 	draw_texture_rect_region(_atlas, dial, _tile("dial"))
+	var box := _gear_rect()
+	draw_texture_rect_region(_atlas, box, _tile("panel"))
 	for action in rects:
+		if action == "transmission_toggle":
+			continue
 		var pressed := _touches.values().has(action)
 		var tint: Color = ACCENT.get(action, Color.WHITE)
 		var rect: Rect2 = rects[action]
@@ -124,13 +159,22 @@ func _draw() -> void:
 	draw_string(font, dial.position + Vector2(0.0, 92.0), str(_speed), HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 56)
 	draw_string(font, dial.position + Vector2(0.0, 118.0), "km/h", HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 18,
 		Color(0.75, 0.8, 0.85))
+	draw_string(font, box.position + Vector2(20.0, 50.0), _gear, HORIZONTAL_ALIGNMENT_LEFT, -1, 46)
+	draw_string(font, box.position + Vector2(64.0, 30.0), "%d rpm" % _rpm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20)
+	var mode := _notice if _notice != "" else ("MANUAL" if manual else "AUTO")
+	draw_string(font, box.position + Vector2(64.0, 52.0), mode, HORIZONTAL_ALIGNMENT_LEFT, -1, 15,
+		Color(1.0, 0.45, 0.35) if _notice != "" else Color(0.55, 0.75, 1.0))
+	var bar := Rect2(box.position + Vector2(20.0, 60.0), Vector2(180.0, 6.0))
+	draw_rect(bar, Color(1.0, 1.0, 1.0, 0.15))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * _revs, bar.size.y)),
+		Color(0.95, 0.3, 0.25) if _revs > 0.9 else Color(0.3, 0.7, 1.0))
 	var q: Rect2 = rects["quality_cycle"]
 	draw_string(font, q.position + Vector2(0.0, q.size.y + 18.0), quality_name, HORIZONTAL_ALIGNMENT_CENTER,
 		q.size.x, 14)
 
 
 func _make_atlas() -> ImageTexture:
-	var img := Image.create(TILE * 4, TILE * 3, false, Image.FORMAT_RGBA8)
+	var img := Image.create(TILE * 4, TILE * 4, false, Image.FORMAT_RGBA8)
 	for index in ICONS.size():
 		var icon: String = ICONS[index]
 		var origin := Vector2i((index % 4) * TILE, (index / 4) * TILE)
@@ -166,6 +210,10 @@ func _icon_covers(icon: String, p: Vector2) -> bool:
 	match icon:
 		"steer_left":
 			return p.x > -0.5 and p.x < 0.3 and ay < (p.x + 0.5) * 0.65
+		"gear_up":                        # plus
+			return (ax < 0.09 and ay < 0.42) or (ay < 0.09 and ax < 0.42)
+		"gear_down":                      # minus
+			return ay < 0.09 and ax < 0.42
 		"steer_right":
 			return p.x < 0.5 and p.x > -0.3 and ay < (0.5 - p.x) * 0.65
 		"throttle":                       # accelerator pedal

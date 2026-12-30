@@ -85,6 +85,12 @@ tap $GFX $TOP; sleep 15; shot device_medium
 tap $GFX $TOP; sleep 20; shot device_high
 tap $CAMERA $TOP; sleep 10; shot device_first_person
 check "still running after all modes" "adb shell pidof $PKG > /dev/null"
+# Manual gears: tap the gear display, change up twice, drive.
+tap 500 290; tap 833 493 1; tap 833 493 1
+shot device_manual
+check "gear display switches to manual and it is saved" "[ \"\$(saved \"d['settings']['transmission']\")\" = manual ]"
+gas 4000
+check "still running after manual driving" "adb shell pidof $PKG > /dev/null"
 # Back to the menu with Android's Back button, then look at the other screens.
 adb shell input keyevent KEYCODE_BACK; sleep 10
 check "Back returns to the menu without quitting" "adb shell pidof $PKG > /dev/null"
@@ -106,6 +112,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 8
 AFTER=$(saved "$WHERE")
 echo "INFO saved before closing: $VEH at $BEFORE, $DIST m driven; after reopening: $AFTER"
 check "position survives a force-close" "python3 -c \"a=[$BEFORE];b=[$AFTER];exit(0 if sum((x-y)**2 for x,y in zip(a,b))**.5<2 else 1)\""
+check "manual gearbox survives a force-close" "[ \"\$(saved \"d['settings']['transmission']\")\" = manual ]"
 check "vehicle and distance survive" "[ \"\$(saved \"d['world']['vehicle']\")\" = '$VEH' ] && [ \"\$(saved \"round(sum(v['distance'] for v in d['vehicles'].values()))>=$DIST\")\" = True ]"
 adb logcat -d > logcat.txt
 grep -E "SCRIPT ERROR|SHADER ERROR|Program linking failed|GL_MAX|FATAL EXCEPTION|Fatal signal|E godot" logcat.txt | head -20 | sed 's/^/INFO log: /'

@@ -54,6 +54,7 @@ func _ready() -> void:
 	_build_settings()
 	_build_about()
 	_apply_graphics()
+	_apply_gears()
 
 	_fade = ColorRect.new()
 	_fade.color = Color(0.0, 0.01, 0.03, 1.0)
@@ -124,6 +125,16 @@ func choose() -> void:
 func set_quality(level: int) -> void:
 	GraphicsSettings.save_level(level)
 	_apply_graphics()
+
+
+func set_gears(manual: bool) -> void:
+	Profile.set_manual_gears(manual)
+	_apply_gears()
+
+
+func _apply_gears() -> void:
+	buttons.gears_automatic.button_pressed = not Profile.manual_gears()
+	buttons.gears_manual.button_pressed = Profile.manual_gears()
 
 
 func _notification(what: int) -> void:
@@ -294,6 +305,18 @@ func _build_settings() -> void:
 		row.add_child(_press("quality_%d" % level, b, set_quality.bind(level)))
 	values.quality_note = MenuStyle.label("", 14, MenuStyle.DIM)
 	column.add_child(values.quality_note)
+	var gears := HBoxContainer.new()
+	gears.add_theme_constant_override("separation", 10)
+	column.add_child(gears)
+	var gears_label := MenuStyle.label("Gearbox", 18, MenuStyle.DIM)
+	gears_label.custom_minimum_size.x = 120.0
+	gears.add_child(gears_label)
+	for entry in [["automatic", "AUTOMATIC", false], ["manual", "MANUAL", true]]:
+		var b := MenuStyle.button(entry[1], 20)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 52.0
+		b.toggle_mode = true
+		gears.add_child(_press("gears_" + entry[0], b, set_gears.bind(entry[2])))
 	_slider(column, "master", "Audio volume (everything)", 0.0, 1.0, Profile.master_volume(), "audio")
 	_slider(column, "sfx", "Sound effects (engine, rain, wind)", 0.0, 1.0, Profile.sfx_volume(), "audio")
 	_slider(column, "sensitivity", "Showroom camera sensitivity", 0.4, 2.0, Profile.sensitivity(), "menu")
@@ -341,7 +364,7 @@ func _build_about() -> void:
 	var root := _screen("about")
 	var column := _side_panel(root, "ABOUT", 540.0)
 	var version: String = ProjectSettings.get_setting("application/config/version", "")
-	values.about = MenuStyle.label("Driving Sim %s\n\nA free-roam driving simulator: city, countryside, villages, forest, lake and mountain roads, with day and night and changing weather.\n\nDrive: GAS, BRAKE (press again when stopped to reverse), arrows and (P) handbrake. The top-right buttons change camera, weather, time, vehicle and graphics.\n\nUse your phone's Back button to return to this menu.\n\nBuilt with Godot Engine %s (MIT licence)." % [version, Engine.get_version_info().string], 18)
+	values.about = MenuStyle.label("Driving Sim %s\n\nA free-roam driving simulator: city, countryside, villages, forest, lake and mountain roads, with day and night and changing weather.\n\nDrive: GAS, BRAKE (press again when stopped to reverse), arrows and (P) handbrake. The top-right buttons change camera, weather, time, vehicle and graphics. Tap the gear display to switch between automatic and manual; in manual, use + and −.\n\nUse your phone's Back button to return to this menu.\n\nBuilt with Godot Engine %s (MIT licence)." % [version, Engine.get_version_info().string], 18)
 	values.about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(values.about)
 	_back_button(root, "about")

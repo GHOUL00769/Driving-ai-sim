@@ -91,6 +91,7 @@ func _ready() -> void:
 	stats.game = self
 	add_child(stats)
 	_apply_quality(GraphicsSettings.load_level())
+	_apply_transmission()
 	_started = true
 
 
@@ -185,7 +186,7 @@ func _process(delta: float) -> void:
 	_hud_wait -= delta
 	if _hud_wait > 0.0:
 		return
-	_hud_wait = 0.2
+	_hud_wait = 0.1
 	# Safety net: put a vehicle back if it ever ends up under the ground.
 	var ground := world.height_at(v.global_position.x, v.global_position.z)
 	# The bike is checked more tightly: it must never ride inside a hillside.
@@ -205,6 +206,7 @@ func _process(delta: float) -> void:
 		day_night.clock_text(),
 		"1st person" if camera.first_person else "3rd person",
 		world.data.region(v.global_position.x, v.global_position.z))
+	hud.update_gear(v.gearbox)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -227,9 +229,28 @@ func _on_tap(action: String) -> void:
 		"quality_cycle":
 			_apply_quality((quality + 1) % 3)
 			GraphicsSettings.save_level(quality)
+		"transmission_toggle":
+			Profile.set_manual_gears(not Profile.manual_gears())
+			_apply_transmission()
+		"gear_up":
+			if vehicles[active].gearbox.manual:
+				vehicles[active].gearbox.shift_up()
+				_hud_wait = 0.0
+		"gear_down":
+			if vehicles[active].gearbox.manual:
+				vehicles[active].gearbox.shift_down(vehicles[active].get_speed_kmh() / 3.6)
+				_hud_wait = 0.0
 		"switch_vehicle":
 			_switch_vehicle((active + 1) % vehicles.size())
 			save_progress()
+
+
+func _apply_transmission() -> void:
+	var manual := Profile.manual_gears()
+	for v in vehicles:
+		v.gearbox.manual = manual
+	hud.manual = manual
+	_hud_wait = 0.0
 
 
 func _apply_quality(level: int) -> void:
@@ -304,6 +325,9 @@ func _setup_input_map() -> void:
 	_bind("time_skip", [KEY_T])
 	_bind("switch_vehicle", [KEY_V])
 	_bind("quality_cycle", [KEY_G])
+	_bind("gear_up", [KEY_E])
+	_bind("gear_down", [KEY_Q])
+	_bind("transmission_toggle", [KEY_M])
 
 
 func _bind(action: String, keys: Array) -> void:

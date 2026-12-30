@@ -3,8 +3,7 @@ extends CharacterBody3D
 ## Motorcycle: steering depends on speed, the body leans into turns, and two
 ## wheel rays read the ground so that slopes and grip decide what it can climb.
 
-const MAX_SPEED := 40.0
-const DRIVE_ACCEL := 9.0
+const HANDLING_SPEED := 40.0     # steering calms down toward this speed (m/s)
 const BRAKE_DECEL := 22.0
 const ROLL_DRAG := 1.2
 const TURN_RATE := 1.7
@@ -24,6 +23,7 @@ var display_name := "Motorcycle"
 var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
+var gearbox := Transmission.new(Transmission.MOTORCYCLE)
 var surface_grip := 1.0     # set from the weather
 var on_road := true         # set by the game from the map
 ## Set after loading a save: stay put until a pedal is used.
@@ -37,7 +37,6 @@ var _brake_was_down := false
 var _controlled := false
 var _model: BikeModel
 var _fwd_speed := 0.0
-var _rpm := 0.0
 var _lean: Node3D
 var _headlight: SpotLight3D
 var _beam: MeshInstance3D
@@ -113,20 +112,22 @@ func _physics_process(delta: float) -> void:
 	forward = forward.normalized()
 	_read_ground(forward)
 
-	var ratio := clampf(_fwd_speed / MAX_SPEED, 0.0, 1.0)
+	var ratio := clampf(_fwd_speed / HANDLING_SPEED, 0.0, 1.0)
 	var turning := clampf(_fwd_speed / 8.0, -0.4, 1.0)    # reverses when backing up
 	rotate_y(steer_in * TURN_RATE * turning * (1.0 - 0.4 * ratio) * delta)
 	_lean.rotation.z = lerpf(_lean.rotation.z, steer_in * MAX_LEAN * maxf(turning, 0.0),
 		clampf(delta * 6.0, 0.0, 1.0))
 	_lean.rotation.x = lerpf(_lean.rotation.x, slope if grounded else 0.0, clampf(delta * 8.0, 0.0, 1.0))
 
+	gearbox.reversing = _reversing
+	gearbox.update(delta, absf(_fwd_speed), throttle, _drag() + GRAVITY * sin(slope))
 	if hold_still:
 		_fwd_speed = 0.0
 	elif grounded:
-		_apply_forces(delta, throttle, brake_in, hand, ratio)
+		_apply_forces(delta, throttle, brake_in, hand)
 	else:
 		_fwd_speed = move_toward(_fwd_speed, 0.0, 0.3 * delta)   # in the air: only drag
-	_fwd_speed = clampf(_fwd_speed, -MAX_SPEED, MAX_SPEED)
+	_fwd_speed = clampf(_fwd_speed, -gearbox.top_speed(), gearbox.top_speed())
 
 	velocity.x = forward.x * _fwd_speed
 	velocity.z = forward.z * _fwd_speed
@@ -137,9 +138,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_stop_at_walls(forward)
 
-	var rpm_target := clampf(throttle * 0.6 + ratio * 0.4, 0.0, 1.0)
-	_rpm = lerpf(_rpm, rpm_target, clampf(delta * 6.0, 0.0, 1.0))
-	engine_sound.rpm = _rpm
+	engine_sound.rpm = gearbox.rev_fraction()
 	for wheel in _model.wheels:
 		wheel.rotate_x(-_fwd_speed / 0.33 * delta)
 	engine_sound.enabled = _controlled
@@ -170,13 +169,21 @@ func _read_ground(forward: Vector3) -> void:
 		slope = 0.0
 
 
-func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float, ratio: float) -> void:
+## Rolling resistance in m/s2; soft ground holds the wheels back much more.
+func _drag() -> float:
+	if on_road:
+		return ROLL_DRAG
+	return OFFROAD_DRAG + OFFROAD_DRAG_SQ * _fwd_speed * _fwd_speed
+
+
+func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float) -> void:
 	var grip := (ROAD_GRIP if on_road else OFFROAD_GRIP) * surface_grip
 	var traction := grip * GRAVITY * cos(slope)      # the most the tyres can push
 	var downhill := -GRAVITY * sin(slope)            # gravity along the heading
-	var drag := ROLL_DRAG
-	if not on_road:
-		drag = OFFROAD_DRAG + OFFROAD_DRAG_SQ * _fwd_speed * _fwd_speed
+	var drag := _drag()
+	var load_ := drag - downhill
+	if throttle < 0.05 and not _reversing:
+		drag += gearbox.engine_braking(absf(_fwd_speed))
 
 	_fwd_speed += downhill * delta
 	var stopping := hand
@@ -187,7 +194,7 @@ func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float, 
 			stopping = maxf(stopping, 0.2)           # feet down: come to rest
 	else:
 		stopping = maxf(stopping, brake_in)
-		var push := throttle * DRIVE_ACCEL * clampf(1.0 - ratio, 0.0, 1.0)
+		var push := gearbox.drive(absf(_fwd_speed), throttle, load_)
 		_fwd_speed += minf(push, traction) * delta
 	# Brakes scale with grip; on a dry road they are as strong as before.
 	_fwd_speed = move_toward(_fwd_speed, 0.0, stopping * BRAKE_DECEL * minf(grip, 1.0) * delta)
@@ -213,6 +220,7 @@ func set_controlled(on: bool) -> void:
 		hold_still = false
 		_reversing = false
 		_fwd_speed = 0.0
+		gearbox.reset()
 
 
 func set_headlights(on: bool) -> void:
