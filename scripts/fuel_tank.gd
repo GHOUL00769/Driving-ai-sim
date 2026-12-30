@@ -6,8 +6,8 @@ extends RefCounted
 
 signal ran_out
 
-const SEDAN := {"litres": 45.0, "idle": 0.003, "revs": 0.015, "work": 0.0018}
-const MOTORCYCLE := {"litres": 12.0, "idle": 0.0008, "revs": 0.004, "work": 0.0006}
+const SEDAN := {"litres": 45.0, "idle": 0.003, "revs": 0.012, "work": 0.0014}
+const MOTORCYCLE := {"litres": 12.0, "idle": 0.0008, "revs": 0.002, "work": 0.0002}
 const LOW := 0.15             # the gauge warns below this
 
 var config: Dictionary

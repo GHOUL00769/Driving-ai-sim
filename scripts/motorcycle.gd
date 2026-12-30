@@ -215,7 +215,7 @@ func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float) 
 	var downhill := -GRAVITY * sin(slope)            # gravity along the heading
 	var drag := _drag()
 	var load_ := drag - downhill
-	if throttle < 0.05 and not _reversing:
+	if (throttle < 0.05 or tank.is_empty()) and not _reversing:
 		drag += gearbox.engine_braking(absf(_fwd_speed))
 
 	_fwd_speed += downhill * delta

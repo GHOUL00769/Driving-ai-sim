@@ -108,7 +108,7 @@ func _physics_process(delta: float) -> void:
 	var road_speed := absf(forward_speed)
 	var climb := 9.8 * -global_transform.basis.z.y
 	var resistance := ROLL_DRAG + AIR_DRAG * speed * speed
-	if throttle < 0.05 and not _reversing:
+	if (throttle < 0.05 or tank.is_empty()) and not _reversing:
 		resistance += gearbox.engine_braking(road_speed)
 	gearbox.reversing = _reversing
 	gearbox.update(delta, road_speed, 0.0 if tank.is_empty() else throttle, resistance + climb)

@@ -149,7 +149,7 @@ not built yet.
 
 ## Fuel
 
-The sedan holds 45 L and the motorcycle 12 L, good for very roughly 40 km of
+The sedan holds 45 L and the motorcycle 12 L, good for roughly 35 to 45 km of
 steady driving. Hard acceleration, hills, soft ground and damage use more. The
 level is shown under the speed and saved. With an empty tank the engine stops;
 once the vehicle is nearly still, TOW & REFILL takes it to the nearest road and

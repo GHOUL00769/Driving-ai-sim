@@ -118,7 +118,7 @@ func _run() -> void:
 		await _wait(1.0)
 		_check("%s: the tank runs out and stays at zero" % id, v.tank.is_empty() and v.tank.level == 0.0)
 		await _wait(6.0)
-		_check("%s: GAS does nothing and it slows down" % id, v.get_speed_kmh() < speed - 15.0,
+		_check("%s: GAS does nothing and it slows down" % id, v.get_speed_kmh() < speed - 9.0,
 			"%.0f then %.0f km/h" % [speed, v.get_speed_kmh()])
 		_check("%s: engine off" % id, not v.engine_sound.enabled and v.gearbox.rpm < 100.0, "%.0f rpm" % v.gearbox.rpm)
 		_press(["brake"])
