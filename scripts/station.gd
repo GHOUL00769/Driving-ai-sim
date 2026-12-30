@@ -139,7 +139,7 @@ func _workshop() -> void:
 		_box(11.5, 0.2 + k * 0.36, 21.5, Vector3(0.9, 0.3, 0.9), Color(0.05, 0.05, 0.055))
 	for d in [15.0, 19.0]:
 		_box(7.7, 4.18, d, Vector3(4.0, 0.08, 0.3), Color(1.0, 0.98, 0.9, 0.5))
-	_label("REPAIR  GARAGE", _at(7.7, 4.0, 11.74), PI, 0.0075)
+	_label("REPAIR GARAGE", _at(7.7, 4.0, 11.74), PI, 0.006)
 	_label("SHOP", _at(15.6, 3.55, 11.8), PI, 0.0065)
 
 

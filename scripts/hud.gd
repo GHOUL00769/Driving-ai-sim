@@ -147,9 +147,9 @@ func _rects() -> Dictionary:
 		out.gear_down = Rect2(w - 268.0, h - 445.0, 100.0, 100.0)
 		out.transmission_toggle = Rect2(w - 330.0, h - 506.0, 165.0, 48.0)
 	if tow_offered:
-		out.tow = Rect2(w * 0.5 - 150.0, h - 274.0, 300.0, 86.0)
+		out.tow = Rect2(w * 0.5 - 150.0, 140.0, 300.0, 86.0)
 	elif service != "":
-		out.service = Rect2(w * 0.5 - 150.0, h - 274.0, 300.0, 86.0)
+		out.service = Rect2(w * 0.5 - 150.0, 140.0, 300.0, 86.0)
 	var x := w - 100.0
 	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
 		out[action] = Rect2(x, 18.0, 82.0, 82.0)

@@ -9,19 +9,22 @@ signal closed
 var damage_amount := 0.0
 var buttons := {}
 var texts := {}
+var card: PanelContainer
+var shade: ColorRect
 var _confirming := false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
 	dim.color = Color(0.0, 0.0, 0.02, 0.6)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var centre := CenterContainer.new()
-	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(centre)
-	var card := PanelContainer.new()
+	shade = dim
+	card = PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.03, 0.06, 0.12, 0.97)
 	style.border_color = MenuStyle.BLUE

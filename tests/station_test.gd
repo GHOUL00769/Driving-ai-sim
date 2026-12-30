@@ -160,6 +160,11 @@ func _run() -> void:
 			"at %s, button '%s'" % [data.to_station(0, v.global_position.x, v.global_position.z), hud.service])
 		await _tap(hud._rects().service.get_center())
 		_check("%s: the garage window opens" % id, game.service.visible and hud.blocked)
+		var card: Rect2 = game.service.card.get_global_rect()
+		var screen := Rect2(Vector2.ZERO, hud.size)
+		_check("%s: the window is centred and shades the whole screen" % id,
+			card.get_center().distance_to(screen.get_center()) < 4.0 and screen.encloses(card)
+			and game.service.shade.size == screen.size, "card %s, shade %s" % [card, game.service.shade.size])
 		_check("%s: says no repair is needed" % id, game.service.texts.effects.text.begins_with("No repair")
 			and game.service.buttons.repair.disabled)
 		game.service.buttons.cancel.pressed.emit()
