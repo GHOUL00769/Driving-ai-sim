@@ -85,11 +85,13 @@ tap $GFX $TOP; sleep 15; shot device_medium
 tap $GFX $TOP; sleep 20; shot device_high
 tap $CAMERA $TOP; sleep 10; shot device_first_person
 check "still running after all modes" "adb shell pidof $PKG > /dev/null"
-# Manual gears: tap the gear display, change up twice, drive.
-tap 500 290; tap 825 493 1; tap 825 493 1
+# Gear button: open the panel, choose MANUAL, change up twice.
+tap 931 451 2; shot device_gear_auto
+tap 828 336 2; tap 931 289 1; tap 931 289 1
 shot device_manual
-check "gear display switches to manual and it is saved" "[ \"\$(saved \"d['settings']['transmission']\")\" = manual ]"
-gas 4000
+check "gear panel switches to manual and it is saved" "[ \"\$(saved \"d['settings']['transmission']\")\" = manual ]"
+gas 4000; shot device_manual_driven
+tap 931 451 2; shot device_gear_closed
 check "still running after manual driving" "adb shell pidof $PKG > /dev/null"
 # Back to the menu with Android's Back button, then look at the other screens.
 adb shell input keyevent KEYCODE_BACK; sleep 10
@@ -134,9 +136,5 @@ starts() {
 NEW=$(starts)
 echo "INFO this build: $NEW of 25 starts crashed"
 check "no crash in 25 starts" "[ $NEW = 0 ]"
-if [ -f previous/DrivingSim.apk ]; then
-  adb uninstall $PKG > /dev/null; adb install --abi armeabi-v7a previous/DrivingSim.apk > /dev/null
-  echo "INFO previous release (0.10.0): $(starts) of 25 starts crashed"
-fi
 echo "RESULT failures=$fail"
 exit $fail

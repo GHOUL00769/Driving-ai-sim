@@ -233,21 +233,14 @@ func _in_game() -> void:
 	await _wait(1.0)
 	var hud: HUD = game.hud
 	_check("starts in automatic", not game.vehicles[0].gearbox.manual and not hud.manual)
-	_check("no gear buttons in automatic", not hud._rects().has("gear_up"))
-	await _tap(hud._gear_rect().get_center())
-	_check("tapping the gear display selects manual", hud.manual and game.vehicles[0].gearbox.manual
-		and game.vehicles[1].gearbox.manual and hud._rects().has("gear_up"))
+	await _tap(hud._rects().gear_menu.get_center())
+	await _tap(hud._rects().transmission_toggle.get_center())
+	_check("the gear panel selects manual", hud.manual and game.vehicles[0].gearbox.manual
+		and game.vehicles[1].gearbox.manual)
 	await _tap(hud._rects().gear_up.get_center())
 	_check("+ button changes up", game.vehicles[0].gearbox.gear == 2)
 	await _tap(hud._rects().gear_down.get_center())
 	_check("- button changes down", game.vehicles[0].gearbox.gear == 1)
-	var overlap := []
-	var rects := hud._rects()
-	for a in rects:
-		for b in rects:
-			if a < b and rects[a].intersects(rects[b]):
-				overlap.append([a, b])
-	_check("no HUD buttons overlap", overlap.is_empty(), str(overlap))
 	game.vehicles[0].gearbox.shift_up()
 	game._on_tap("switch_vehicle")
 	await _wait(0.5)

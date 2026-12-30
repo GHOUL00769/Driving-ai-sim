@@ -134,6 +134,7 @@ the save.
 ## Gearbox
 
 Both vehicles top out at 120 km/h. The sedan has 5 gears and the motorcycle 6.
-Choose AUTOMATIC or MANUAL in Settings, or tap the gear display while driving.
-In manual use the + and − buttons (keyboard: E and Q; M changes mode).
+Choose AUTOMATIC or MANUAL in Settings, or in the gear panel while driving.
+The round gear button above the handbrake opens that panel, with RPM and the
++ and − buttons (keyboard: E and Q; M changes mode).
 Per-vehicle ratios and RPM limits are in `scripts/transmission.gd`.

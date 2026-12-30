@@ -145,6 +145,13 @@ jobs:
           timeout 450 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/transmission_test.gd 2>&1 | tee /tmp/gears.log
           grep -q "RESULT failures=0" /tmp/gears.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/gears.log
 
+      - name: HUD tests (digital speedometer and gear panel)
+        timeout-minutes: 6
+        run: |
+          set -o pipefail
+          timeout 300 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/hud_test.gd 2>&1 | tee /tmp/hud.log
+          grep -q "RESULT failures=0" /tmp/hud.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/hud.log
+
       - name: Motorcycle terrain and reverse tests
         timeout-minutes: 6
         run: |
@@ -206,6 +213,9 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
             --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
             --resolution 1520x720 --script res://tests/menu_shots.gd
+          timeout 150 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
+            --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
+            --resolution 1520x720 --script res://tests/hud_shots.gd
 
       - name: Import project and export release APK
         run: |

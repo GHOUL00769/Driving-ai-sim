@@ -8,10 +8,11 @@ signal tapped(action: String)
 
 const HOLD_ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
 const TAP_ACTIONS := ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle",
-	"gear_up", "gear_down", "transmission_toggle"]
+	"gear_up", "gear_down", "transmission_toggle",
+	"gear_menu"]
 const TILE := 128
 const ICONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake",
-	"camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle", "dial", "panel",
+	"camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle", "gear_menu", "panel",
 	"gear_up", "gear_down"]
 const ACCENT := {"throttle": Color(0.25, 0.85, 0.45), "brake": Color(0.95, 0.3, 0.25),
 	"handbrake": Color(1.0, 0.7, 0.2)}
@@ -21,18 +22,19 @@ var quality_name := "LOW":
 		quality_name = value
 		queue_redraw()
 
-var manual := false:       # shows the gear buttons
+var manual := false:       # in automatic the + and - buttons are disabled
 	set(value):
 		manual = value
 		queue_redraw()
 
+var gear_open := false     # the panel around the gear button
+var speedometer: SpeedReadout
+
 var _gear := "1"
 var _rpm := 0
-var _revs := 0.0
 var _notice := ""
 var _atlas: ImageTexture
 var _touches: Dictionary = {}
-var _speed := 0
 var _title := ""
 var _status := ""
 var _fps := 0
@@ -43,18 +45,18 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_atlas = _make_atlas()
+	speedometer = SpeedReadout.new()
+	add_child(speedometer)
 	resized.connect(queue_redraw)
 	queue_redraw()
 
 
-func update_info(kmh: float, vehicle: String, weather_name: String, clock: String, cam: String, place: String) -> void:
-	var speed := roundi(kmh)
+func update_info(vehicle: String, weather_name: String, clock: String, cam: String, place: String) -> void:
 	var title := "%s   %s" % [place.to_upper(), clock]
 	var status := "%s · %s · %s" % [vehicle, weather_name, cam]
 	var fps := int(Engine.get_frames_per_second())
-	if speed == _speed and title == _title and status == _status and fps == _fps:
+	if title == _title and status == _status and fps == _fps:
 		return
-	_speed = speed
 	_title = title
 	_status = status
 	_fps = fps
@@ -69,14 +71,8 @@ func update_gear(box: Transmission) -> void:
 		return
 	_gear = box.gear_label()
 	_rpm = rpm
-	_revs = clampf(box.rpm / box.config.redline_rpm, 0.0, 1.0)
 	_notice = box.notice
 	queue_redraw()
-
-
-## The gear and RPM box under the speedometer; tapping it changes the mode.
-func _gear_rect() -> Rect2:
-	return Rect2(size.x * 0.5 - 110.0, 172.0, 220.0, 74.0)
 
 
 func _input(event: InputEvent) -> void:
@@ -91,7 +87,10 @@ func _input(event: InputEvent) -> void:
 		if action in HOLD_ACTIONS:
 			Input.action_press(action)
 		else:
-			tapped.emit(action)
+			if action == "gear_menu":
+				gear_open = not gear_open
+			elif not _disabled(action):
+				tapped.emit(action)
 		get_viewport().set_input_as_handled()
 	elif _touches.has(touch.index):
 		var released: String = _touches[touch.index]
@@ -111,15 +110,25 @@ func _rects() -> Dictionary:
 		"throttle": Rect2(w - 185.0, h - 200.0, 170.0, 170.0),
 		"handbrake": Rect2(w - 155.0, h - 325.0, 110.0, 110.0),
 	}
-	out.transmission_toggle = _gear_rect()
-	if manual:
-		out.gear_up = Rect2(w - 300.0, h - 420.0, 110.0, 110.0)
-		out.gear_down = Rect2(w - 300.0, h - 300.0, 110.0, 110.0)
+	out.gear_menu = Rect2(w - 155.0, h - 450.0, 110.0, 110.0)
+	if gear_open:
+		out.gear_up = Rect2(w - 150.0, h - 562.0, 100.0, 100.0)
+		out.gear_down = Rect2(w - 268.0, h - 445.0, 100.0, 100.0)
+		out.transmission_toggle = Rect2(w - 330.0, h - 506.0, 165.0, 48.0)
 	var x := w - 100.0
 	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
 		out[action] = Rect2(x, 18.0, 82.0, 82.0)
 		x -= 96.0
 	return out
+
+
+## The RPM read-out in the open panel, above the AUTO / MANUAL button.
+func _readout_rect() -> Rect2:
+	return Rect2(size.x - 330.0, size.y - 562.0, 165.0, 52.0)
+
+
+func _disabled(action: String) -> bool:
+	return not manual and (action == "gear_up" or action == "gear_down")
 
 
 func _action_at(pos: Vector2) -> String:
@@ -137,37 +146,36 @@ func _tile(name_: String) -> Rect2:
 
 func _draw() -> void:
 	var rects := _rects()
-	var dial := Rect2(size.x * 0.5 - 80.0, 8.0, 160.0, 160.0)
+	var mode_rect: Rect2 = rects.get("transmission_toggle", Rect2())
 	# All atlas quads first, then all text, so each batches together.
 	draw_texture_rect_region(_atlas, Rect2(14.0, 14.0, 330.0, 92.0), _tile("panel"))
-	draw_texture_rect_region(_atlas, dial, _tile("dial"))
-	var box := _gear_rect()
-	draw_texture_rect_region(_atlas, box, _tile("panel"))
+	if gear_open:
+		draw_texture_rect_region(_atlas, _readout_rect(), _tile("panel"))
+		draw_texture_rect_region(_atlas, mode_rect, _tile("panel"))
 	for action in rects:
 		if action == "transmission_toggle":
 			continue
-		var pressed := _touches.values().has(action)
+		var pressed := _touches.values().has(action) and not _disabled(action)
 		var tint: Color = ACCENT.get(action, Color.WHITE)
+		var alpha := 1.0 if pressed else (0.22 if _disabled(action) else 0.72)
 		var rect: Rect2 = rects[action]
 		if pressed:
 			rect = rect.grow(-5.0)
-		draw_texture_rect_region(_atlas, rect, _tile(action), Color(tint, 1.0 if pressed else 0.72))
+		draw_texture_rect_region(_atlas, rect, _tile(action), Color(tint, alpha))
 	var font := ThemeDB.fallback_font
 	draw_string(font, Vector2(28.0, 48.0), _title, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 26)
 	draw_string(font, Vector2(28.0, 76.0), _status, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 17, Color(0.8, 0.85, 0.9))
 	draw_string(font, Vector2(28.0, 98.0), "%d FPS   cpu %d ms" % [_fps, _cpu], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 0.9, 0.6))
-	draw_string(font, dial.position + Vector2(0.0, 92.0), str(_speed), HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 56)
-	draw_string(font, dial.position + Vector2(0.0, 118.0), "km/h", HORIZONTAL_ALIGNMENT_CENTER, dial.size.x, 18,
-		Color(0.75, 0.8, 0.85))
-	draw_string(font, box.position + Vector2(20.0, 50.0), _gear, HORIZONTAL_ALIGNMENT_LEFT, -1, 46)
-	draw_string(font, box.position + Vector2(64.0, 30.0), "%d rpm" % _rpm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20)
-	var mode := _notice if _notice != "" else ("MANUAL" if manual else "AUTO")
-	draw_string(font, box.position + Vector2(64.0, 52.0), mode, HORIZONTAL_ALIGNMENT_LEFT, -1, 15,
-		Color(1.0, 0.45, 0.35) if _notice != "" else Color(0.55, 0.75, 1.0))
-	var bar := Rect2(box.position + Vector2(20.0, 60.0), Vector2(180.0, 6.0))
-	draw_rect(bar, Color(1.0, 1.0, 1.0, 0.15))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * _revs, bar.size.y)),
-		Color(0.95, 0.3, 0.25) if _revs > 0.9 else Color(0.3, 0.7, 1.0))
+	var knob: Rect2 = rects["gear_menu"]
+	draw_string(font, knob.position + Vector2(0.0, 74.0), _gear, HORIZONTAL_ALIGNMENT_CENTER, knob.size.x, 54)
+	if gear_open:
+		var box := _readout_rect()
+		draw_string(font, box.position + Vector2(0.0, 27.0), "%d rpm" % _rpm, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 26)
+		var note := _notice if _notice != "" else "GEAR %s" % _gear
+		draw_string(font, box.position + Vector2(0.0, 45.0), note, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 15,
+			Color(1.0, 0.45, 0.35) if _notice != "" else Color(0.75, 0.8, 0.85))
+		draw_string(font, mode_rect.position + Vector2(0.0, 31.0), "MANUAL" if manual else "AUTO",
+			HORIZONTAL_ALIGNMENT_CENTER, mode_rect.size.x, 22, Color(0.55, 0.75, 1.0))
 	var q: Rect2 = rects["quality_cycle"]
 	draw_string(font, q.position + Vector2(0.0, q.size.y + 18.0), quality_name, HORIZONTAL_ALIGNMENT_CENTER,
 		q.size.x, 14)
@@ -194,11 +202,6 @@ func _pixel(icon: String, p: Vector2) -> Color:
 	var r := p.length()
 	if r > 0.98:
 		return Color(0, 0, 0, 0)
-	if icon == "dial":
-		var deg := rad_to_deg(atan2(p.y, p.x))
-		if r > 0.78 and r < 0.9 and not (deg > 50.0 and deg < 130.0):
-			return Color(0.95, 0.97, 1.0, 0.95 if fposmod(deg, 15.0) < 4.0 else 0.3)
-		return glass
 	if r > 0.88:
 		return Color(1, 1, 1, clampf((0.98 - r) * 30.0, 0.0, 0.9))
 	return Color(1, 1, 1, 1.0) if _icon_covers(icon, p) else Color(glass, 0.5)

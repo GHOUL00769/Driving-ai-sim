@@ -364,7 +364,7 @@ func _build_about() -> void:
 	var root := _screen("about")
 	var column := _side_panel(root, "ABOUT", 540.0)
 	var version: String = ProjectSettings.get_setting("application/config/version", "")
-	values.about = MenuStyle.label("Driving Sim %s\n\nA free-roam driving simulator: city, countryside, villages, forest, lake and mountain roads, with day and night and changing weather.\n\nDrive: GAS, BRAKE (press again when stopped to reverse), arrows and (P) handbrake. The top-right buttons change camera, weather, time, vehicle and graphics. Tap the gear display to switch between automatic and manual; in manual, use + and −.\n\nUse your phone's Back button to return to this menu.\n\nBuilt with Godot Engine %s (MIT licence)." % [version, Engine.get_version_info().string], 18)
+	values.about = MenuStyle.label("Driving Sim %s\n\nA free-roam driving simulator: city, countryside, villages, forest, lake and mountain roads, with day and night and changing weather.\n\nDrive: GAS, BRAKE (press again when stopped to reverse), arrows and (P) handbrake. The top-right buttons change camera, weather, time, vehicle and graphics. Tap the round gear button for RPM, AUTO / MANUAL and the + and − buttons.\n\nUse your phone's Back button to return to this menu.\n\nBuilt with Godot Engine %s (MIT licence)." % [version, Engine.get_version_info().string], 18)
 	values.about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(values.about)
 	_back_button(root, "about")

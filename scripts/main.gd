@@ -183,6 +183,7 @@ func _process(delta: float) -> void:
 	day_night.weather_mult = weather.light_multiplier()
 	day_night.weather_darkness = weather.darkness()
 	var v = vehicles[active]
+	hud.speedometer.follow(v.get_speed_kmh(), delta)    # every frame, for smooth figures
 	_hud_wait -= delta
 	if _hud_wait > 0.0:
 		return
@@ -200,7 +201,6 @@ func _process(delta: float) -> void:
 	var morning := clampf(1.0 - absf(day_night.hour - 6.8) / 2.2, 0.0, 1.0)
 	weather.mist = (0.007 * morning + (0.007 if weather.kind == WeatherSystem.Kind.FOG else 0.0)) if damp else 0.0
 	hud.update_info(
-		v.get_speed_kmh(),
 		v.display_name,
 		weather.kind_name(),
 		day_night.clock_text(),
@@ -287,6 +287,8 @@ func _switch_vehicle(index: int) -> void:
 		next.linear_velocity = Vector3.ZERO
 		next.angular_velocity = Vector3.ZERO
 	_activate(index)
+	hud.speedometer.snap(next.get_speed_kmh())
+	_hud_wait = 0.0
 
 
 func _park(v: Node3D) -> void:
