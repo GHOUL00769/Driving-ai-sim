@@ -130,3 +130,10 @@ when the app is left. Fields for cash, XP, fuel, damage and missions are
 reserved for later stages and are not used yet. Uninstalling the app deletes
 the save.
 
+
+## Gearbox
+
+Both vehicles top out at 120 km/h. The sedan has 5 gears and the motorcycle 6.
+Choose AUTOMATIC or MANUAL in Settings, or tap the gear display while driving.
+In manual use the + and − buttons (keyboard: E and Q; M changes mode).
+Per-vehicle ratios and RPM limits are in `scripts/transmission.gd`.
