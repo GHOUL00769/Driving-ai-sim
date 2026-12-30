@@ -86,7 +86,7 @@ tap $GFX $TOP; sleep 20; shot device_high
 tap $CAMERA $TOP; sleep 10; shot device_first_person
 check "still running after all modes" "adb shell pidof $PKG > /dev/null"
 # Manual gears: tap the gear display, change up twice, drive.
-tap 500 290; tap 833 493 1; tap 833 493 1
+tap 500 290; tap 825 493 1; tap 825 493 1
 shot device_manual
 check "gear display switches to manual and it is saved" "[ \"\$(saved \"d['settings']['transmission']\")\" = manual ]"
 gas 4000

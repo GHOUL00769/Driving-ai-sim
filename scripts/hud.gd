@@ -113,8 +113,8 @@ func _rects() -> Dictionary:
 	}
 	out.transmission_toggle = _gear_rect()
 	if manual:
-		out.gear_up = Rect2(w - 285.0, h - 420.0, 110.0, 110.0)
-		out.gear_down = Rect2(w - 285.0, h - 300.0, 110.0, 110.0)
+		out.gear_up = Rect2(w - 300.0, h - 420.0, 110.0, 110.0)
+		out.gear_down = Rect2(w - 300.0, h - 300.0, 110.0, 110.0)
 	var x := w - 100.0
 	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
 		out[action] = Rect2(x, 18.0, 82.0, 82.0)
