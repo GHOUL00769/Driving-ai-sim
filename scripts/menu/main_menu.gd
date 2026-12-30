@@ -420,6 +420,9 @@ func _refresh_statistics() -> void:
 	for id in stats:
 		distance += stats[id].distance
 		time += stats[id].time
+	_stat(rows, "Cash", Wallet.text(Wallet.balance()))
+	_stat(rows, "Total earned", Wallet.text(SaveGame.data().player.earned))
+	_stat(rows, "Total spent", Wallet.text(SaveGame.data().player.spent))
 	_stat(rows, "Total distance driven", _km(distance))
 	_stat(rows, "Total driving time", _clock(time))
 	_stat(rows, "Average moving speed", "%.0f km/h" % (distance / time * 3.6) if time > 0.0 else "—")

@@ -93,6 +93,8 @@ func _run() -> void:
 	game = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(game)
 	await _wait(2.0)
+	SaveGame.data().player.cash = 100000      # prices are tested in economy_test
+	SaveGame.data().player.started = true
 	hud = game.hud
 	data = game.world.data
 	var count := data.station_pos.size()

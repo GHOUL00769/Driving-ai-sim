@@ -14,6 +14,7 @@ var active := 0
 var quality := 0
 var stats: DriveStats
 var service: ServicePanel
+var earnings := DriveEarnings.new()
 var _hud_wait := 0.0
 var _save_wait := AUTOSAVE_EVERY
 var _started := false
@@ -159,12 +160,30 @@ func _offer_services(v: Node3D) -> void:
 	var zone := world.data.station_zone(v.global_position.x, v.global_position.z)
 	var label := ""
 	if slow and zone == "pump":
-		var missing: float = v.tank.config.litres - v.tank.litres()
-		label = "TANK FULL" if missing < 0.5 else "REFUEL  %d L  ·  FREE" % ceili(missing)
+		label = _fuel_offer(v).label
 	elif slow and zone == "bay":
 		label = "GARAGE"
 	hud.service = label
 	hud.tow_offered = v.tank.is_empty() and slow and zone != "pump"
+
+
+## What the pump sells this vehicle right now: {label, litres, cost}. Short of
+## money it sells what can be paid for. With none at all and an almost empty
+## tank it gives a little, so that no one is ever stranded.
+func _fuel_offer(v: Node3D) -> Dictionary:
+	var missing: float = v.tank.config.litres - v.tank.litres()
+	if missing < 0.5:
+		return {"label": "TANK FULL", "litres": 0.0, "cost": 0}
+	var cash := Wallet.balance()
+	var litres := missing
+	if Wallet.fuel_cost(litres) > cash:
+		litres = cash / Wallet.FUEL_PRICE
+	if litres > 0.0:
+		var cost := mini(Wallet.fuel_cost(litres), cash)
+		return {"label": "REFUEL  %d L  ·  %s" % [ceili(litres), Wallet.text(cost)], "litres": litres, "cost": cost}
+	if v.tank.level < 0.1:
+		return {"label": "EMERGENCY FUEL · FREE", "litres": (0.15 - v.tank.level) * v.tank.config.litres, "cost": 0}
+	return {"label": "NO CASH", "litres": 0.0, "cost": 0}
 
 
 func _use_station() -> void:
@@ -173,19 +192,27 @@ func _use_station() -> void:
 		return
 	match world.data.station_zone(v.global_position.x, v.global_position.z):
 		"pump":
-			v.tank.refill()
-			hud.speedometer.set_fuel(1.0)
+			var offer := _fuel_offer(v)
+			if offer.litres <= 0.0 or not Wallet.spend(offer.cost):
+				return
+			v.tank.level = minf(v.tank.level + offer.litres / v.tank.config.litres, 1.0)
+			hud.speedometer.set_fuel(v.tank.level)
+			hud.cash = Wallet.balance()
 			save_progress()
 		"bay":
 			for action in HUD.HOLD_ACTIONS:
 				Input.action_release(action)
 			v.hold_still = true
 			hud.blocked = true
-			service.open(v.display_name, v.damage.amount)
+			service.open(v.display_name, v.damage.amount, Wallet.repair_cost(v.damage.amount), Wallet.balance())
 
 
 func _repair() -> void:
-	vehicles[active].damage.amount = 0.0
+	var damage: VehicleDamage = vehicles[active].damage
+	if not Wallet.spend(Wallet.repair_cost(damage.amount)):
+		return
+	damage.amount = 0.0
+	hud.cash = Wallet.balance()
 	_hud_wait = 0.0
 	save_progress()
 
@@ -325,6 +352,9 @@ func _process(delta: float) -> void:
 		world.data.region(v.global_position.x, v.global_position.z))
 	hud.update_gear(v.gearbox)
 	hud.hint = _station_hint(v)
+	var road: Dictionary = world.data.road_info(v.global_position.x, v.global_position.z)
+	earnings.feed(v.global_position, v.get_speed_kmh(), road.dist <= road.half + 1.0)
+	hud.cash = Wallet.balance()
 
 
 func _unhandled_input(event: InputEvent) -> void:

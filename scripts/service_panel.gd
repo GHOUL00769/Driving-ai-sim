@@ -12,6 +12,8 @@ var texts := {}
 var card: PanelContainer
 var shade: ColorRect
 var _confirming := false
+var _cost := 0
+var _cash := 0
 
 
 func _ready() -> void:
@@ -56,8 +58,10 @@ func _ready() -> void:
 	visible = false
 
 
-func open(vehicle_name: String, amount: float) -> void:
+func open(vehicle_name: String, amount: float, cost: int, cash: int) -> void:
 	texts.vehicle.text = vehicle_name
+	_cost = cost
+	_cash = cash
 	damage_amount = amount
 	_confirming = false
 	visible = true
@@ -66,7 +70,7 @@ func open(vehicle_name: String, amount: float) -> void:
 
 ## First press asks, the second repairs.
 func repair() -> void:
-	if damage_amount <= 0.0:
+	if damage_amount <= 0.0 or _cost > _cash:
 		return
 	if not _confirming:
 		_confirming = true
@@ -74,6 +78,7 @@ func repair() -> void:
 		return
 	_confirming = false
 	damage_amount = 0.0
+	_cash -= _cost
 	repair_confirmed.emit()
 	_refresh()
 
@@ -100,7 +105,12 @@ func _refresh() -> void:
 			roundi((1.0 - VehicleDamage.top_speed(damage_amount)) * 100.0),
 			roundi((1.0 - VehicleDamage.braking(damage_amount)) * 100.0),
 			roundi((1.0 - VehicleDamage.steering(damage_amount)) * 100.0)]
-		texts.cost.text = "Repair this vehicle completely?" if _confirming else "Repair cost: free for now"
-	buttons.repair.disabled = damage_amount <= 0.0
+		var price := "Repair cost %s   ·   You have %s" % [Wallet.text(_cost), Wallet.text(_cash)]
+		if _cost > _cash:
+			price += "\nNot enough cash"
+		elif _confirming:
+			price = "Pay %s to repair completely?" % Wallet.text(_cost)
+		texts.cost.text = price
+	buttons.repair.disabled = damage_amount <= 0.0 or _cost > _cash
 	buttons.repair.text = "CONFIRM" if _confirming else "REPAIR"
 	buttons.cancel.text = "CANCEL" if _confirming else "CLOSE"

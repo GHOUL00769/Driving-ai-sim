@@ -41,7 +41,7 @@ static func defaults() -> Dictionary:
 	return {
 		"version": VERSION,
 		"player": {"cash": 0, "level": 1, "xp": 0, "earned": 0, "spent": 0,
-			"missions": {}, "achievements": []},
+			"missions": {}, "achievements": [], "started": false, "trail": []},
 		"selected_vehicle": "sedan",
 		"vehicles": vehicles,
 		"world": {"has_position": false, "vehicle": "sedan", "position": [0.0, 0.0, 0.0],
@@ -155,6 +155,9 @@ static func _sanitise(d: Dictionary) -> Dictionary:
 	for key in ["cash", "xp", "earned", "spent"]:
 		d.player[key] = maxi(d.player[key], 0)
 	d.player.level = maxi(d.player.level, 1)
+	# JSON numbers come back as decimals; the visited squares are whole.
+	d.player.trail = d.player.trail.filter(func(c: Variant) -> bool: return c is int or c is float) \
+		.map(func(c: Variant) -> int: return int(c))
 	for id in VEHICLE_IDS:
 		var v: Dictionary = d.vehicles[id]
 		v.fuel = clampf(v.fuel, 0.0, 1.0)

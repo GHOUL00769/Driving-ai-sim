@@ -158,5 +158,13 @@ once the vehicle is nearly still, TOW TO STATION takes it to the nearest pumps. 
 ## Fuel stations and repair garages
 
 Five stations stand beside countryside and lake roads. Stop next to a pump to
-REFUEL, or inside the open repair bay for GARAGE. Both are free until the cash
-system exists. When fuel is low the screen shows the way to the nearest one.
+REFUEL, or inside the open repair bay for GARAGE. Both cost cash. When fuel is low the screen shows the way to the nearest one.
+
+## Cash
+
+You start with $500 and earn $15 for each kilometre of road driven at 15 km/h
+or more. Only ground you have not covered in roughly the last 3 km pays, so
+circles and driving back and forth earn nothing. Fuel costs $1.50 a litre; a
+repair costs up to $600, by damage. With no money and an almost empty tank the
+pumps give a little fuel free. Prices are set in `scripts/wallet.gd` and
+`scripts/drive_earnings.gd`.

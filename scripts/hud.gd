@@ -40,6 +40,11 @@ var service := "":            # the button offered where the vehicle stands
 		if value != service:
 			service = value
 			queue_redraw()
+var cash := 0:
+	set(value):
+		if value != cash:
+			cash = value
+			queue_redraw()
 var hint := "":               # the way to the nearest station, when needed
 	set(value):
 		if value != hint:
@@ -201,6 +206,8 @@ func _draw() -> void:
 	draw_string(font, Vector2(28.0, 48.0), _title, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 26)
 	draw_string(font, Vector2(28.0, 76.0), _status, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 17, Color(0.8, 0.85, 0.9))
 	draw_string(font, Vector2(28.0, 98.0), "%d FPS   cpu %d ms" % [_fps, _cpu], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 0.9, 0.6))
+	draw_string(font, Vector2(28.0, 98.0), Wallet.text(cash), HORIZONTAL_ALIGNMENT_RIGHT, 302.0, 22,
+		Color(1.0, 0.85, 0.35))
 	var knob: Rect2 = rects["gear_menu"]
 	draw_string(font, knob.position + Vector2(0.0, 74.0), _gear, HORIZONTAL_ALIGNMENT_CENTER, knob.size.x, 54)
 	if gear_open:
@@ -223,8 +230,8 @@ func _draw() -> void:
 		var pad: Rect2 = rects["service"]
 		draw_rect(pad, Color(0.05, 0.12, 0.24, 0.92))
 		draw_rect(pad, Color(0.3, 0.7, 1.0), false, 3.0)
-		draw_string(font, pad.position + Vector2(0.0, 54.0), service, HORIZONTAL_ALIGNMENT_CENTER,
-			pad.size.x, 28)
+		draw_string(font, pad.position + Vector2(0.0, 53.0), service, HORIZONTAL_ALIGNMENT_CENTER,
+			pad.size.x, 24)
 	if hint != "":
 		draw_string(font, Vector2(18.0, 244.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.8, 0.3))
 	var q: Rect2 = rects["quality_cycle"]

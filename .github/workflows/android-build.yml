@@ -173,6 +173,13 @@ jobs:
           timeout 360 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/station_test.gd 2>&1 | tee /tmp/station.log
           grep -q "RESULT failures=0" /tmp/station.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/station.log
 
+      - name: Economy tests (earning, anti-farming, prices, saving)
+        timeout-minutes: 6
+        run: |
+          set -o pipefail
+          timeout 300 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/economy_test.gd 2>&1 | tee /tmp/economy.log
+          grep -q "RESULT failures=0" /tmp/economy.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/economy.log
+
       - name: Motorcycle terrain and reverse tests
         timeout-minutes: 6
         run: |
