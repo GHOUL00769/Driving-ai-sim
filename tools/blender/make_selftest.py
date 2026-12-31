@@ -34,6 +34,8 @@ def take(name, mat, parent=None):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 image = bpy.data.images.new("paint", 2048, 2048)
+# Red and yellow halves, so a preview shows whether the texture survived resizing.
+image.pixels.foreach_set(([0.7, 0.05, 0.05, 1.0] * 1024 + [0.9, 0.7, 0.05, 1.0] * 1024) * 2048)
 image.pack()
 bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=64, location=(0, 0, 0.8))
 bpy.context.object.scale = (0.9, 2.2, 0.5)
