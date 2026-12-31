@@ -381,6 +381,9 @@ def process(model, work, out, reports):
                     problems.append(f"{dropped} degenerate or duplicate faces removed")
             baked = stats()  # expected size and names, after turning
             reduce(level, body, wheel, folder)
+            for o in meshes():
+                lo, hi = bounds([o])
+                print(f"PART {level} {o.name} tris={tris(o)} x={lo.x:.3f}..{hi.x:.3f} y={lo.y:.3f}..{hi.y:.3f} z={lo.z:.3f}..{hi.z:.3f}")
             dest = os.path.join(target, f"{name}_{level}.glb")
             bpy.ops.export_scene.gltf(filepath=dest, export_format="GLB", export_yup=True,
                                       export_image_format="AUTO")
