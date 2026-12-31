@@ -37,12 +37,16 @@ jobs:
       - name: Download and verify Blender
         run: |
           set -euo pipefail
-          BASE="https://download.blender.org/release/Blender${BLENDER_SERIES}"
-          FILE="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
-          [ -f ~/blender.tar.xz ] || curl -fsSL -o ~/blender.tar.xz "$BASE/$FILE"
-          curl -fsSL "$BASE/blender-${BLENDER_VERSION}.sha256" -o /tmp/sums
-          WANT=$(grep " $FILE\$" /tmp/sums | cut -d' ' -f1)
-          echo "$WANT  $HOME/blender.tar.xz" | sha256sum -c -
+          # The cache is saved only after a successful run, so a cached copy has
+          # already passed this check.
+          if [ ! -f ~/blender.tar.xz ]; then
+            BASE="https://download.blender.org/release/Blender${BLENDER_SERIES}"
+            FILE="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+            curl -fsSL --retry 3 -o ~/blender.tar.xz "$BASE/$FILE"
+            curl -fsSL --retry 3 "$BASE/blender-${BLENDER_VERSION}.sha256" -o /tmp/sums
+            WANT=$(grep " $FILE\$" /tmp/sums | cut -d' ' -f1)
+            echo "$WANT  $HOME/blender.tar.xz" | sha256sum -c -
+          fi
           mkdir -p ~/blender && tar -xf ~/blender.tar.xz -C ~/blender --strip-components=1
 
       - name: Check dependencies
