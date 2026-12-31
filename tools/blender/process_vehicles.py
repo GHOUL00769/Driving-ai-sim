@@ -227,6 +227,21 @@ def split_lights():
         keep_only(o.data, set(range(len(o.data.polygons))) - everything)
     return made
 
+def weld(o):
+    """Reconnects faces that glTF stores apart (flat shading, seams), so that
+    reduction cannot tear them and they are not mistaken for small loose parts.
+    UVs live on face corners and survive. Creases over 40 degrees stay sharp."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
+    bm.to_mesh(o.data)
+    bm.free()
+    normals = o.data.attributes.get("custom_normal")
+    if normals:
+        o.data.attributes.remove(normals)
+    o.data.polygons.foreach_set("use_smooth", [True] * len(o.data.polygons))
+    o.data.set_sharp_from_angle(angle=0.7)
+
 def drop_small_parts(o, smallest):
     bm = bmesh.new()
     bm.from_mesh(o.data)
@@ -269,6 +284,8 @@ def reduce(level, body_ratio, wheel_ratio, folder):
     for o in meshes():
         glass = any(s.material and "glass" in s.material.name.lower() for s in o.material_slots)
         light = re.match(r"(HeadLight|TailLight|Beacon)", o.name)
+        if not (glass or light):
+            weld(o)
         if level == "LOD2" and not (glass or light or is_wheel(o)):
             drop_small_parts(o, max(hi - lo) * 0.022)
         if glass or light or tris(o) < 200:
