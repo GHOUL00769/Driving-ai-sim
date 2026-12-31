@@ -1,0 +1,123 @@
+name: Process vehicle assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Only files matching this pattern (empty = all)"
+        default: ""
+      selftest:
+        description: "Use the made-up test car instead of assets_src"
+        type: boolean
+        default: false
+  push:
+    branches: ['assets-*']
+
+permissions:
+  contents: read
+
+jobs:
+  process:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      BLENDER_SERIES: "5.2"
+      BLENDER_VERSION: "5.2.6"
+      GODOT_RELEASE: "4.3-stable"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender.tar.xz
+          key: blender-${{ env.BLENDER_VERSION }}
+
+      - name: Download and verify Blender
+        run: |
+          set -euo pipefail
+          BASE="https://download.blender.org/release/Blender${BLENDER_SERIES}"
+          FILE="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          [ -f ~/blender.tar.xz ] || curl -fsSL -o ~/blender.tar.xz "$BASE/$FILE"
+          curl -fsSL "$BASE/blender-${BLENDER_VERSION}.sha256" -o /tmp/sums
+          WANT=$(grep " $FILE\$" /tmp/sums | cut -d' ' -f1)
+          echo "$WANT  $HOME/blender.tar.xz" | sha256sum -c -
+          mkdir -p ~/blender && tar -xf ~/blender.tar.xz -C ~/blender --strip-components=1
+
+      - name: Check dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxi6 libxxf86vm1 libxfixes3 libxrender1 \
+            libgl1 libegl1 libxkbcommon0 libsm6 libice6 unzip
+          ~/blender/blender --version
+          ~/blender/blender -b --factory-startup --python-expr "import bpy, numpy; print('python ok')"
+
+      - name: Collect source assets
+        id: collect
+        run: |
+          set -euo pipefail
+          SRC=assets_src/vehicles
+          if [ "${{ inputs.selftest }}" = "true" ] || [ -z "$(find $SRC -type f ! -name '.*' -print -quit)" ]; then
+            SRC="$RUNNER_TEMP/selftest"
+            ~/blender/blender -b --factory-startup --python-exit-code 1 --python tools/blender/make_selftest.py -- "$SRC"
+            echo "selftest=true" >> "$GITHUB_OUTPUT"
+          fi
+          python3 tools/blender/prepare.py "$SRC" "$RUNNER_TEMP/work"
+
+      - name: Process vehicles
+        env:
+          ONLY: ${{ inputs.only }}
+          SELFTEST: ${{ steps.collect.outputs.selftest }}
+        run: |
+          set -o pipefail
+          EXTRA=""
+          [ "$SELFTEST" = "true" ] && EXTRA="--allow-failures"
+          ~/blender/blender -b --factory-startup --python-exit-code 1 --python tools/blender/process_vehicles.py -- \
+            --work "$RUNNER_TEMP/work" --out assets_processed/vehicles/Vehicle_Overhaul \
+            --reports reports --only "$ONLY" $EXTRA | tee /tmp/process.log | grep -E "^(===|---|FAILED|Traceback|  File|[A-Za-z]*Error)"
+
+      - name: Check the self-test results
+        if: steps.collect.outputs.selftest == 'true'
+        run: |
+          python3 - <<'PY'
+          import csv
+          rows = {r["file"]: r for r in csv.DictReader(open("reports/report.csv"))}
+          for r in rows.values():
+              print(r)
+          assert rows["test-sedan.glb"]["status"].startswith("PASS")
+          assert rows["test-plane.glb"]["status"] == "EXCLUDED"
+          assert rows["broken-car.glb"]["status"] == "FAIL"
+          assert "HeadLight" in rows["test-sedan.glb"]["mechanical"]
+          PY
+
+      - name: Check the results import into Godot
+        if: always()
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+          curl -fsSL -o /tmp/godot.zip "$BASE/Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          unzip -o -q /tmp/godot.zip -d /tmp/godot
+          PROJECT="$RUNNER_TEMP/godotcheck"
+          mkdir -p "$PROJECT"
+          printf 'config_version=5\n\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\n' > "$PROJECT/project.godot"
+          cp -r assets_processed/vehicles/Vehicle_Overhaul/. "$PROJECT/"
+          cp tools/godot/validate_import.gd "$PROJECT/"
+          GODOT=/tmp/godot/Godot_v${GODOT_RELEASE}_linux.x86_64
+          timeout 900 $GODOT --headless --path "$PROJECT" --import > /tmp/import.log 2>&1 || true
+          timeout 300 $GODOT --headless --path "$PROJECT" --script res://validate_import.gd 2>&1 | tee reports/godot_import.txt
+          if grep -E "^ERROR" /tmp/import.log | head -20 | tee -a reports/godot_import.txt | grep -q .; then exit 1; fi
+
+      - name: Package the output
+        if: always()
+        run: python3 tools/blender/package.py assets_processed/vehicles/Vehicle_Overhaul reports tools
+
+      - name: Upload Vehicle_Overhaul
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vehicle_Overhaul
+          path: assets_processed/vehicles/Vehicle_Overhaul
+          if-no-files-found: warn
+          retention-days: 30
