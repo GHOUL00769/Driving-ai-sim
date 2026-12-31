@@ -113,6 +113,21 @@ jobs:
           timeout 300 $GODOT --headless --path "$PROJECT" --script res://validate_import.gd 2>&1 | tee reports/godot_import.txt
           if grep -E "^ERROR" /tmp/import.log | head -20 | tee -a reports/godot_import.txt | grep -q .; then exit 1; fi
 
+      - name: Print the report and preview sheets in the log
+        if: always()
+        run: |
+          sed 's/^/REPORT /' reports/report.csv || true
+          command -v montage || sudo apt-get install -y --no-install-recommends imagemagick
+          cd reports/Previews
+          for level in LOD0 LOD2; do
+            ls *_$level.png 2>/dev/null | split -l 25 - /tmp/list_$level.
+            for list in /tmp/list_$level.*; do
+              name=sheet_${level}_${list##*.}
+              montage -label '%t' -fill white -background '#282828' -pointsize 13 $(cat $list) -tile 5x -geometry 300x214+1+1 -quality 82 /tmp/$name.jpg
+              echo "SHOT $name $(base64 -w0 /tmp/$name.jpg)"
+            done
+          done
+
       - name: Package the output
         if: always()
         run: python3 tools/blender/package.py assets_processed/vehicles/Vehicle_Overhaul reports tools
