@@ -76,7 +76,7 @@ jobs:
           [ "$SELFTEST" = "true" ] && EXTRA="--allow-failures"
           ~/blender/blender -b --factory-startup --python-exit-code 1 --python tools/blender/process_vehicles.py -- \
             --work "$RUNNER_TEMP/work" --out assets_processed/vehicles/Vehicle_Overhaul \
-            --reports reports --only "$ONLY" $EXTRA | tee /tmp/process.log | grep -E "^(===|---|PART|FAILED|Traceback|  File|[A-Za-z]*Error)"
+            --reports reports --only "$ONLY" $EXTRA | tee /tmp/process.log | grep -E "^(===|---|FAILED|Traceback|  File|[A-Za-z]*Error)"
 
       - name: Show the self-test previews in the log
         if: steps.collect.outputs.selftest == 'true'
@@ -117,13 +117,13 @@ jobs:
         if: always()
         run: |
           sed 's/^/REPORT /' reports/report.csv || true
-          command -v montage || sudo apt-get install -y --no-install-recommends imagemagick
+          sudo apt-get install -y --no-install-recommends imagemagick fonts-dejavu-core
           cd reports/Previews
           for level in LOD0 LOD2; do
             ls *_$level.png 2>/dev/null | split -l 25 - /tmp/list_$level.
             for list in /tmp/list_$level.*; do
               name=sheet_${level}_${list##*.}
-              montage -label '%t' -fill white -background '#282828' -pointsize 13 $(cat $list) -tile 5x -geometry 300x214+1+1 -quality 82 /tmp/$name.jpg
+              montage -font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf -label '%t' -fill white -background '#282828' -pointsize 13 $(cat $list) -tile 5x -geometry 300x214+1+1 -quality 82 /tmp/$name.jpg
               echo "SHOT $name $(base64 -w0 /tmp/$name.jpg)"
             done
           done

@@ -274,6 +274,19 @@ def decimate(o, ratio):
     o.modifiers.remove(mod)
     o.data = mesh
 
+def guarded_decimate(o, ratio):
+    """Reduces as far as the outline allows: on very low-poly meshes a strong
+    ratio can move corners, so it backs off until the part keeps its size."""
+    original = o.data
+    lo, hi = bounds([o])
+    while ratio < 0.95:
+        decimate(o, ratio)
+        new_lo, new_hi = bounds([o])
+        if max(max(abs(a - b) for a, b in zip(lo, new_lo)), max(abs(a - b) for a, b in zip(hi, new_hi))) <= 0.02:
+            return
+        o.data = original
+        ratio *= 1.4
+
 def reduce(level, body_ratio, wheel_ratio, folder):
     total = sum(tris(o) for o in meshes())
     lo, hi = bounds(meshes())
@@ -290,7 +303,7 @@ def reduce(level, body_ratio, wheel_ratio, folder):
             drop_small_parts(o, max(hi - lo) * 0.022)
         if glass or light or tris(o) < 200:
             continue
-        decimate(o, wheel_ratio if is_wheel(o) else body_ratio)
+        guarded_decimate(o, wheel_ratio if is_wheel(o) else body_ratio)
 
 def read_glb_json(path):
     with open(path, "rb") as f:
@@ -398,9 +411,6 @@ def process(model, work, out, reports):
                     problems.append(f"{dropped} degenerate or duplicate faces removed")
             baked = stats()  # expected size and names, after turning
             reduce(level, body, wheel, folder)
-            for o in meshes():
-                lo, hi = bounds([o])
-                print(f"PART {level} {o.name} tris={tris(o)} x={lo.x:.3f}..{hi.x:.3f} y={lo.y:.3f}..{hi.y:.3f} z={lo.z:.3f}..{hi.z:.3f}")
             dest = os.path.join(target, f"{name}_{level}.glb")
             bpy.ops.export_scene.gltf(filepath=dest, export_format="GLB", export_yup=True,
                                       export_image_format="AUTO")
