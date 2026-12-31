@@ -126,7 +126,8 @@ func _run() -> void:
 	SaveGame.data().player.cash = 1000
 	car.tank.level = 0.4
 	await _wait(0.3)
-	_check("the pump shows litres and price", hud.service == "REFUEL  27 L  ·  $41", hud.service)
+	# 27 L are missing, or a fraction more after idling, which the label rounds up.
+	_check("the pump shows litres and price", hud.service in ["REFUEL  27 L  ·  $41", "REFUEL  28 L  ·  $41"], hud.service)
 	game._on_tap("service")
 	await _wait(0.3)
 	_check("refuelling charges that price", car.tank.level > 0.999 and Wallet.balance() == 959, "$%d" % Wallet.balance())
