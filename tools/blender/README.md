@@ -17,6 +17,8 @@ duplicate faces, merges identical materials, limits textures to 1024/512/256 px,
 lamp materials into named objects, builds LOD0/1/2, re-opens and checks every file, renders
 previews and imports the results with Godot 4.3.
 
+Models of 1,500 triangles or fewer keep full geometry in every LOD.
+
 ## What it does not do
 It does not model interiors, gauges, steering wheels or missing lights, and it does not
 remove hidden geometry. The report states this per vehicle.

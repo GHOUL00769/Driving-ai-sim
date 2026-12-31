@@ -20,6 +20,7 @@ CATEGORIES = [  # first match wins: pattern, category, folder
     (r"car|coupe|roadster|convertible|hatchback|lowrider", "Car (other body)", "Cars"),
 ]
 BUDGET = {"Cars": 24000, "Motorcycles": 18000, "Trucks": 35000, "Other_Vehicles": 30000}
+LOW_POLY = 1500  # triangles
 LIGHT = re.compile(r"lamp|light|beacon", re.I)
 
 def category(name):
@@ -290,6 +291,8 @@ def guarded_decimate(o, ratio):
 def reduce(level, body_ratio, wheel_ratio, folder):
     total = sum(tris(o) for o in meshes())
     lo, hi = bounds(meshes())
+    if total <= LOW_POLY:  # reducing these smears textures and gains almost nothing
+        return
     if level == "LOD0":
         if total <= BUDGET[folder]:
             return
@@ -432,7 +435,9 @@ def process(model, work, out, reports):
         row["mechanical"] = "; ".join(parts)
         if folder != "Motorcycles" and len(source["wheels"]) < 4 and not re.search(r"tuk|bike|scooter", name):
             problems.append("fewer than four wheel objects")
-        if row["lod0_tris"] and row["lod2_tris"] > row["lod0_tris"] * 0.4:
+        if row["lod0_tris"] and row["lod0_tris"] <= LOW_POLY:
+            problems.append("already low-poly: LOD1 and LOD2 keep full geometry, with smaller textures")
+        elif row["lod0_tris"] and row["lod2_tris"] > row["lod0_tris"] * 0.4:
             problems.append("LOD2 reduction target not reached")
         counts = [row["lod0_tris"], row["lod1_tris"], row["lod2_tris"]]
         if not errors and not (counts[0] >= counts[1] >= counts[2]):
