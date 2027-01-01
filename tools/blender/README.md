@@ -27,6 +27,8 @@ Models of 1,500 triangles or fewer keep full geometry in every LOD.
   Show it (and hide the exterior) only in the first-person camera.
 - Motorcycles, moped and scooter get a small handlebar cluster.
 - LOD1 and LOD2 get no interior additions.
+- `driver_eye` in the report is a suggested first-person camera position (Godot axes).
+  Check it in the game; low roofs leave little headroom.
 
 ## What it does not do
 It does not add missing lights or remove hidden geometry, and it does not connect gauges,

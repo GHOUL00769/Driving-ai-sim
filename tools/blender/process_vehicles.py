@@ -413,6 +413,14 @@ def extract_wheel(body, triangle_ids, centre):
     part.parent = body
     part.matrix_parent_inverse = world.inverted()
 
+def eye_point(centre, back, height, tris_):
+    """The driver's eye behind the wheel, kept under the roof."""
+    seat = Vector(centre) + Vector((0, -back, 0))
+    roof = interior.ray(tuple(seat), (0, 0, 1), tris_)
+    if roof:
+        height = min(height, max(0.05, roof - 0.09))
+    return seat + Vector((0, 0, height))
+
 def add_interior(name, folder):
     """Adds only what a vehicle is missing. Returns a note, the triangles added
     to LOD0, separate cockpit parts (or None) and the driver's eye position."""
@@ -460,7 +468,7 @@ def add_interior(name, folder):
         build(parts, body)
         note = "Existing cabin kept. Added gauges, gear selector, handbrake, mirror and handles where they fit"
         note += ", plus a steering wheel." if wheel_added else "."
-        eye = Vector(centre) + Vector((0, -0.48, 0.26))
+        eye = eye_point(centre, 0.48, 0.26, body_tris)
         return note, sum(map(interior.triangles, parts)), None, eye
     if glass:
         screen = soup(glass)
@@ -479,7 +487,7 @@ def add_interior(name, folder):
         part.verts = [v + shift for v in part.verts]
         part.origin = part.origin + shift
     wheel = next(p for p in parts if p.name == "SteeringWheel")
-    eye = Vector(wheel.origin) + Vector((0, -0.52, 0.32))
+    eye = eye_point(wheel.origin, 0.5, 0.32, soup(others))
     return (f"Painted windows on a closed body: added a separate first-person {style} cockpit file. Exterior unchanged.",
             0, parts, eye)
 
@@ -605,6 +613,8 @@ def process(model, work, out, reports):
             if level == "LOD0":
                 row["interior"], added, cockpit, eye = add_interior(name, folder)
                 row["interior_tris"] = added
+                if eye:  # in Godot axes: x right, y up, z back
+                    row["driver_eye"] = f"{eye.x:.2f} {eye.z:.2f} {-eye.y:.2f}"
             dest = os.path.join(target, f"{name}_{level}.glb")
             bpy.ops.export_scene.gltf(filepath=dest, export_format="GLB", export_yup=True,
                                       export_image_format="AUTO")
@@ -658,7 +668,7 @@ def process(model, work, out, reports):
     return row
 
 COLUMNS = ["file", "category", "status", "original_tris", "lod0_tris", "lod1_tris", "lod2_tris",
-           "original_bytes", "processed_bytes", "materials", "interior_tris", "cockpit_tris", "interior", "mechanical", "problems"]
+           "original_bytes", "processed_bytes", "materials", "interior_tris", "cockpit_tris", "driver_eye", "interior", "mechanical", "problems"]
 
 def write_reports(folder, rows, listing):
     with open(os.path.join(folder, "report.csv"), "w", newline="") as f:
