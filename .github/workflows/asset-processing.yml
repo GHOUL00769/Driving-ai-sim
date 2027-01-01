@@ -123,7 +123,7 @@ jobs:
           sed 's/^/REPORT /' reports/report.csv || true
           sudo apt-get install -y --no-install-recommends imagemagick fonts-dejavu-core
           cd reports/Previews
-          for level in LOD0 LOD2; do
+          for level in LOD0 LOD2 CAB; do
             ls *_$level.png 2>/dev/null | split -l 25 - /tmp/list_$level.
             for list in /tmp/list_$level.*; do
               name=sheet_${level}_${list##*.}

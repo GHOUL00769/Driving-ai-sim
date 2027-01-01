@@ -19,9 +19,18 @@ previews and imports the results with Godot 4.3.
 
 Models of 1,500 triangles or fewer keep full geometry in every LOD.
 
+## Interiors (`interior.py`, low-poly, only where something is missing)
+- See-through cabins keep their seats and dashboard. LOD0 gains an instrument cluster
+  (speedometer, fuel, gear, warning lamps; no rev counter), gear selector, handbrake,
+  mirror and handles, and the modelled steering wheel becomes a `SteeringWheel` object.
+- Painted windows on a closed body: `<name>_Cockpit.glb` is a separate first-person cab.
+  Show it (and hide the exterior) only in the first-person camera.
+- Motorcycles, moped and scooter get a small handlebar cluster.
+- LOD1 and LOD2 get no interior additions.
+
 ## What it does not do
-It does not model interiors, gauges, steering wheels or missing lights, and it does not
-remove hidden geometry. The report states this per vehicle.
+It does not add missing lights or remove hidden geometry, and it does not connect gauges,
+needles or wheels to gameplay.
 
 ## Switching LODs in Godot (later, not done here)
 Turn off "Generate LODs" on import and use `visibility_range_begin/end` per LOD,

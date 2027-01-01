@@ -3,7 +3,11 @@
 It never writes to the source folder."""
 import argparse, csv, json, os, re, struct, sys, traceback
 import bpy, bmesh
+import numpy as np
 from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import interior
 
 LODS = [("LOD0", 1.0, 1.0, 1024), ("LOD1", 0.48, 0.6, 512), ("LOD2", 0.18, 0.3, 256)]  # name, body, wheel, texture
 AIRCRAFT = r"airship|biplane|plane|helicopter|\bjet\b|-jet|glider|drone"
@@ -308,6 +312,199 @@ def reduce(level, body_ratio, wheel_ratio, folder):
             continue
         guarded_decimate(o, wheel_ratio if is_wheel(o) else body_ratio)
 
+# ---- interiors --------------------------------------------------------------
+
+def arrays(o):
+    """World vertex positions, triangles and each triangle's polygon index."""
+    m = o.data
+    m.calc_loop_triangles()
+    co = np.empty(len(m.vertices) * 3)
+    m.vertices.foreach_get("co", co)
+    mw = np.array(o.matrix_world)
+    v = co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+    t = np.empty(len(m.loop_triangles) * 3, dtype=np.int64)
+    m.loop_triangles.foreach_get("vertices", t)
+    poly = np.empty(len(m.loop_triangles), dtype=np.int64)
+    m.loop_triangles.foreach_get("polygon_index", poly)
+    return v, t.reshape(-1, 3), poly
+
+def soup(objs):
+    parts = [arrays(o) for o in objs]
+    return np.vstack([v[t] for v, t, _ in parts]) if parts else np.zeros((0, 3, 3))
+
+def dark_triangles(o):
+    """Triangles painted very dark: the windows of texture-only models."""
+    m = o.data
+    v, t, poly = arrays(o)
+    if not m.uv_layers.active:
+        return np.zeros((0, 3, 3))
+    loops = np.empty(len(m.loop_triangles) * 3, dtype=np.int64)
+    m.loop_triangles.foreach_get("loops", loops)
+    uv = np.empty(len(m.loops) * 2, dtype=np.float32)
+    m.uv_layers.active.data.foreach_get("uv", uv)
+    centre = uv.reshape(-1, 2)[loops.reshape(-1, 3)].mean(1)
+    material_of = np.array([m.polygons[i].material_index for i in poly])
+    found = []
+    for index, slot in enumerate(o.material_slots):
+        mat = slot.material
+        image = next((n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image), None) if mat and mat.use_nodes else None
+        if image is None:
+            continue
+        w, h = image.size
+        pixels = np.empty(w * h * image.channels, dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        pixels = pixels.reshape(h, w, image.channels)
+        x = (np.mod(centre[:, 0], 1) * (w - 1)).astype(int)
+        y = (np.mod(centre[:, 1], 1) * (h - 1)).astype(int)
+        luminance = pixels[y, x, :3] @ np.array([0.2126, 0.7152, 0.0722])
+        pick = (material_of == index) & (luminance < 0.22)
+        found.append(v[t[pick]])
+    return np.vstack(found) if found else np.zeros((0, 3, 3))
+
+def int_material(name):
+    m = bpy.data.materials.get(name)
+    if m is None:
+        colour, rough = interior.MATERIALS[name]
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        m.use_backface_culling = True
+        bsdf = m.node_tree.nodes["Principled BSDF"]
+        bsdf.inputs["Base Color"].default_value = (*colour, 1)
+        bsdf.inputs["Roughness"].default_value = rough
+    return m
+
+def build(parts, parent=None):
+    for part in parts:
+        mesh = bpy.data.meshes.new(part.name)
+        mesh.from_pydata([tuple(v - part.origin) for v in part.verts], [], [f for f, _ in part.faces])
+        names = sorted({m for _, m in part.faces})
+        for n in names:
+            mesh.materials.append(int_material(n))
+        for polygon, (_, m) in zip(mesh.polygons, part.faces):
+            polygon.material_index = names.index(m)
+        mesh.update()
+        o = bpy.data.objects.new(part.name, mesh)
+        bpy.context.scene.collection.objects.link(o)
+        o.location = Vector(part.origin)
+        bpy.context.view_layer.update()
+        if parent:
+            o.parent = parent
+            o.matrix_parent_inverse = parent.matrix_world.inverted()
+
+def extract_wheel(body, triangle_ids, centre):
+    """Moves the modelled rim and hub into their own SteeringWheel object."""
+    wanted = set(arrays(body)[2][triangle_ids].tolist())
+    part = body.copy()
+    part.data = body.data.copy()
+    part.name = "SteeringWheel"
+    bpy.context.scene.collection.objects.link(part)
+    for obj, keep in ((part, True), (body, False)):
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.index in wanted) != keep], context="FACES")
+        bm.to_mesh(obj.data)
+        bm.free()
+    world = body.matrix_world.copy()
+    pivot = Vector(centre)
+    part.data.transform(Matrix.Translation(-pivot) @ world)
+    part.matrix_world = Matrix.Translation(pivot)
+    bpy.context.view_layer.update()
+    part.parent = body
+    part.matrix_parent_inverse = world.inverted()
+
+def add_interior(name, folder):
+    """Adds only what a vehicle is missing. Returns a note, the triangles added
+    to LOD0, separate cockpit parts (or None) and the driver's eye position."""
+    objs = meshes()
+    road = [o for o in objs if is_wheel(o)]
+    middle = float(np.median([sum(b.x for b in bounds([o])) / 2 for o in road])) if road else 0.0
+    steering = next((o for o in objs if "steering" in o.name.lower()), None)
+    if re.search(r"motorcycle|moped|^scooter", name):
+        if steering is None:
+            return "Two-wheeler without a separate handlebar object: not changed.", 0, None, None
+        parts = interior.two_wheeler(soup([steering]))
+        build(parts, steering)
+        return ("Added a small speedometer and fuel cluster to the handlebars.",
+                sum(map(interior.triangles, parts)), None, None)
+    if folder == "Motorcycles" or re.search(r"bike|scooter|tuk-tuk", name):
+        return "Handlebar vehicle: nothing needed or no safe position. Not changed.", 0, None, None
+    if re.search(r"race-car|dragster", name):
+        return "Open single-seat racer: left as modelled.", 0, None, None
+    glass = [o for o in objs if "window" in o.name.lower()
+             or any(s.material and "glass" in s.material.name.lower() for s in o.material_slots)]
+    see_through = any(s.material and (getattr(s.material, "surface_render_method", "") == "BLENDED")
+                      for o in glass for s in o.material_slots)
+    others = [o for o in objs if o not in glass and o not in road and o is not steering]
+    if see_through:
+        body = max(others, key=tris)
+        v, t, _ = arrays(body)
+        made, wheel_added = [], False
+        if steering:
+            lo, hi = bounds([steering])
+            centre = np.array((lo + hi) / 2)
+            radius = max(hi.x - lo.x, hi.z - lo.z) / 2
+        else:
+            found = interior.find_steering_wheel(v, t, middle)
+            if found:
+                centre, radius, ids = found
+                extract_wheel(body, ids, centre)
+            else:
+                seat = interior.find_driver_seat(v, t, middle)
+                if seat is None:
+                    return "See-through cabin without a recognisable seat or wheel: not changed.", 0, None, None
+                centre, radius, made = interior.missing_wheel(seat)
+                wheel_added = True
+        body_tris = soup([o for o in meshes() if o not in glass and o not in road and o.name != "SteeringWheel"])
+        parts = made + interior.finish_cabin(body_tris, soup(glass), centre, radius, middle)
+        build(parts, body)
+        note = "Existing cabin kept. Added gauges, gear selector, handbrake, mirror and handles where they fit"
+        note += ", plus a steering wheel." if wheel_added else "."
+        eye = Vector(centre) + Vector((0, -0.48, 0.26))
+        return note, sum(map(interior.triangles, parts)), None, eye
+    if glass:
+        screen = soup(glass)
+    else:
+        dark = [dark_triangles(o) for o in others]
+        screen = np.vstack(dark) if dark else np.zeros((0, 3, 3))
+    top = bounds(objs)[1].z
+    shift = np.array((middle, 0, 0))
+    screen = interior.windscreen(screen - shift, top) if len(screen) else None
+    if screen is None:
+        return "Closed body and no windscreen found: needs manual modelling. Not changed.", 0, None, None
+    style = interior.style_for(name)
+    extra = "police" if "police" in name else ("taxi" if "taxi" in name else None)
+    parts = interior.cockpit(screen, style, extra)
+    for part in parts:
+        part.verts = [v + shift for v in part.verts]
+        part.origin = part.origin + shift
+    wheel = next(p for p in parts if p.name == "SteeringWheel")
+    eye = Vector(wheel.origin) + Vector((0, -0.52, 0.32))
+    return (f"Painted windows on a closed body: added a separate first-person {style} cockpit file. Exterior unchanged.",
+            0, parts, eye)
+
+def render_cabin(path, eye):
+    scene = bpy.context.scene
+    cam = bpy.data.objects.new("eye", bpy.data.cameras.new("eye"))
+    scene.collection.objects.link(cam)
+    cam.data.lens, cam.data.clip_start = 20, 0.03
+    cam.location = eye
+    cam.rotation_euler = Vector((0.1, 1, -0.33)).to_track_quat("-Z", "Y").to_euler()
+    scene.camera = cam
+    for energy, offset, kind in ((12.0, (0.1, 0.1, 0.15), "POINT"), (2.5, (0, 0, 0), "SUN")):
+        light = bpy.data.objects.new("l", bpy.data.lights.new("l", kind))
+        light.data.energy = energy
+        light.location = eye + Vector(offset)
+        light.rotation_euler = (0.7, 0.2, 2.4)
+        scene.collection.objects.link(light)
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 12
+    scene.render.resolution_x, scene.render.resolution_y = 420, 300
+    scene.render.film_transparent = True
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
 def read_glb_json(path):
     with open(path, "rb") as f:
         head = f.read(20)
@@ -371,13 +568,6 @@ def render(path):
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
 
-def interior_note(source_materials, folder, name):
-    if folder == "Motorcycles" or "bike" in name or "scooter" in name:
-        return "Two-wheeler: no car interior. Instrument cluster and levers not added (manual modelling)."
-    if any("glass" in m and blend for m, blend in source_materials):
-        return "See-through glass: existing cabin preserved. Gauges and controls not added (manual modelling)."
-    return "No visible cabin (opaque windows): needs manual modelling. Not changed."
-
 def process(model, work, out, reports):
     path = os.path.join(work, "models", model)
     name = os.path.splitext(model)[0]
@@ -389,14 +579,11 @@ def process(model, work, out, reports):
     try:
         load(path)
         source = stats()
-        source_materials = [(clean_name(m.name).lower(), getattr(m, "surface_render_method", "") == "BLENDED"
-                             or getattr(m, "blend_method", "") == "BLEND") for m in bpy.data.materials]
         row["original_tris"] = source["triangles"]
         row["inventory"] = source
         if folder is None:
             row.update(status="EXCLUDED", problems="Not a road vehicle")
             return row
-        row["interior"] = interior_note(source_materials, folder, name)
         target = os.path.join(out, folder, name)
         os.makedirs(target, exist_ok=True)
         lights = []
@@ -414,6 +601,10 @@ def process(model, work, out, reports):
                     problems.append(f"{dropped} degenerate or duplicate faces removed")
             baked = stats()  # expected size and names, after turning
             reduce(level, body, wheel, folder)
+            cockpit, eye, added = None, None, 0
+            if level == "LOD0":
+                row["interior"], added, cockpit, eye = add_interior(name, folder)
+                row["interior_tris"] = added
             dest = os.path.join(target, f"{name}_{level}.glb")
             bpy.ops.export_scene.gltf(filepath=dest, export_format="GLB", export_yup=True,
                                       export_image_format="AUTO")
@@ -424,6 +615,23 @@ def process(model, work, out, reports):
                 if level == "LOD0":
                     row["processed_bytes"] = os.path.getsize(dest)
                     row["materials"] = f"{source['materials']} -> {result['materials']}"
+                if level == "LOD0" and (eye or cockpit):
+                    if cockpit:
+                        bpy.ops.wm.read_factory_settings(use_empty=True)
+                        build(cockpit)
+                        cab = os.path.join(target, f"{name}_Cockpit.glb")
+                        bpy.ops.export_scene.gltf(filepath=cab, export_format="GLB", export_yup=True)
+                        load(cab)
+                        row["cockpit_tris"] = sum(tris(o) for o in meshes())
+                        if row["cockpit_tris"] > 1500:
+                            errors.append("cockpit is over 1500 triangles")
+                    else:
+                        load(dest)
+                    try:
+                        render_cabin(os.path.join(reports, "Previews", f"{name}_CAB.png"), eye)
+                    except Exception as e:
+                        problems.append(f"cabin preview failed: {e}")
+                    load(dest)
                 if level != "LOD1":
                     try:
                         render(os.path.join(reports, "Previews", f"{name}_{level}.png"))
@@ -450,7 +658,7 @@ def process(model, work, out, reports):
     return row
 
 COLUMNS = ["file", "category", "status", "original_tris", "lod0_tris", "lod1_tris", "lod2_tris",
-           "original_bytes", "processed_bytes", "materials", "interior", "mechanical", "problems"]
+           "original_bytes", "processed_bytes", "materials", "interior_tris", "cockpit_tris", "interior", "mechanical", "problems"]
 
 def write_reports(folder, rows, listing):
     with open(os.path.join(folder, "report.csv"), "w", newline="") as f:
