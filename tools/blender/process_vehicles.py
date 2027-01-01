@@ -501,7 +501,7 @@ def render_cabin(path, eye):
     cam.location = eye
     cam.rotation_euler = Vector((0.1, 1, -0.22)).to_track_quat("-Z", "Y").to_euler()
     scene.camera = cam
-    for energy, offset, kind in ((12.0, (0.1, 0.1, 0.15), "POINT"), (2.5, (0, 0, 0), "SUN")):
+    for energy, offset, kind in ((6.0, (0.06, 0.1, -0.02), "POINT"), (2.5, (0, 0, 0), "SUN")):
         light = bpy.data.objects.new("l", bpy.data.lights.new("l", kind))
         light.data.energy = energy
         light.location = eye + Vector(offset)
