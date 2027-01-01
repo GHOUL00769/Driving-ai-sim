@@ -413,12 +413,14 @@ def extract_wheel(body, triangle_ids, centre):
     part.parent = body
     part.matrix_parent_inverse = world.inverted()
 
-def eye_point(centre, back, height, tris_):
-    """The driver's eye behind the wheel, kept under the roof."""
-    seat = Vector(centre) + Vector((0, -back, 0))
-    roof = interior.ray(tuple(seat), (0, 0, 1), tris_)
-    if roof:
-        height = min(height, max(0.05, roof - 0.09))
+def eye_point(centre, height, tris_):
+    """The driver's eye behind the wheel, 10 cm under the roof if there is one."""
+    seat = Vector(centre) + Vector((0, -0.36, 0))
+    fall = interior.ray((seat.x, seat.y, 10.0), (0, 0, -1), tris_)
+    if fall:
+        headroom = 10.0 - fall - seat.z  # negative or tiny on open cars
+        if headroom > 0.1:
+            height = min(height, headroom - 0.1)
     return seat + Vector((0, 0, height))
 
 def add_interior(name, folder):
@@ -468,7 +470,7 @@ def add_interior(name, folder):
         build(parts, body)
         note = "Existing cabin kept. Added gauges, gear selector, handbrake, mirror and handles where they fit"
         note += ", plus a steering wheel." if wheel_added else "."
-        eye = eye_point(centre, 0.48, 0.26, body_tris)
+        eye = eye_point(centre, 0.26, np.vstack((body_tris, soup(glass))))
         return note, sum(map(interior.triangles, parts)), None, eye
     if glass:
         screen = soup(glass)
@@ -487,7 +489,7 @@ def add_interior(name, folder):
         part.verts = [v + shift for v in part.verts]
         part.origin = part.origin + shift
     wheel = next(p for p in parts if p.name == "SteeringWheel")
-    eye = eye_point(wheel.origin, 0.5, 0.32, soup(others))
+    eye = eye_point(wheel.origin, 0.3, soup(others + glass))
     return (f"Painted windows on a closed body: added a separate first-person {style} cockpit file. Exterior unchanged.",
             0, parts, eye)
 
@@ -497,7 +499,7 @@ def render_cabin(path, eye):
     scene.collection.objects.link(cam)
     cam.data.lens, cam.data.clip_start = 20, 0.03
     cam.location = eye
-    cam.rotation_euler = Vector((0.1, 1, -0.33)).to_track_quat("-Z", "Y").to_euler()
+    cam.rotation_euler = Vector((0.1, 1, -0.22)).to_track_quat("-Z", "Y").to_euler()
     scene.camera = cam
     for energy, offset, kind in ((12.0, (0.1, 0.1, 0.15), "POINT"), (2.5, (0, 0, 0), "SUN")):
         light = bpy.data.objects.new("l", bpy.data.lights.new("l", kind))
