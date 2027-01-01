@@ -206,6 +206,32 @@ def find_steering_wheel(verts, tris, middle=0.0):
             extra.append(other)
     return c, r, np.concatenate(extra)
 
+def driver_eye(centre, solid, glass, prefer=0.24):
+    """A point behind the wheel with a clear view out through the windscreen.
+    Tries the natural seat position first, then moves forward and up or down,
+    because these stylised cabins seat the driver very close to the wheel."""
+    c = np.array(centre, float)
+    every = np.vstack((solid, glass)) if len(glass) else solid
+    for back in (0.36, 0.3, 0.24, 0.18, 0.12, 0.06):
+        for height in sorted((0.1, 0.13, 0.16, 0.19, 0.22, 0.25, 0.28), key=lambda h: abs(h - prefer)):
+            eye = c + np.array([0.0, -back, height])
+            clear = True
+            # Nothing pressed against the camera: roof, seat back or pillar.
+            for direction in ((0, 0, 1), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, -1)):
+                near = ray(eye, direction, every)
+                if near is not None and near < 0.035:
+                    clear = False
+            # The road ahead is visible from both sides of the top spoke.
+            for side in (-0.07, 0.07):
+                point = eye + np.array([side, 0, 0])
+                ahead = ray(point, (0, 1, -0.05), solid)
+                window = ray(point, (0, 1, -0.05), glass) if len(glass) else None
+                if ahead is not None and (window is None or ahead < window):
+                    clear = False
+            if clear:
+                return eye, True
+    return c + np.array([0.0, -0.18, 0.18]), False
+
 def find_driver_seat(verts, tris, middle=0.0):
     """The front left seat back: an upright cushion about half a metre wide."""
     best = None

@@ -470,7 +470,10 @@ def add_interior(name, folder):
         build(parts, body)
         note = "Existing cabin kept. Added gauges, gear selector, handbrake, mirror and handles where they fit"
         note += ", plus a steering wheel." if wheel_added else "."
-        eye = eye_point(centre, 0.26, np.vstack((body_tris, soup(glass))))
+        point, clear = interior.driver_eye(centre, soup([o for o in meshes() if o not in glass and o not in road]), soup(glass))
+        eye = Vector(point)
+        if not clear:
+            note += " No clear first-person view found: set the camera by hand."
         return note, sum(map(interior.triangles, parts)), None, eye
     if glass:
         screen = soup(glass)
@@ -499,7 +502,7 @@ def render_cabin(path, eye):
     scene.collection.objects.link(cam)
     cam.data.lens, cam.data.clip_start = 20, 0.03
     cam.location = eye
-    cam.rotation_euler = Vector((0.1, 1, -0.22)).to_track_quat("-Z", "Y").to_euler()
+    cam.rotation_euler = Vector((0.1, 1, -0.18)).to_track_quat("-Z", "Y").to_euler()
     scene.camera = cam
     for energy, offset, kind in ((6.0, (0.06, 0.1, -0.02), "POINT"), (2.5, (0, 0, 0), "SUN")):
         light = bpy.data.objects.new("l", bpy.data.lights.new("l", kind))
