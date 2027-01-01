@@ -463,13 +463,21 @@ def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style):
     else:
         parts.append(gear_selector((middle, new_y - 0.08, base - 0.44)))
         parts.append(handbrake((middle - side_of_driver * 0.05, new_y - 0.2, base - 0.42)))
-    if len(glass):
+    highest = float(verts[np.unique(tris), 2].max())
+    if roof is None:  # open car: the mirror hangs from the windscreen frame
+        p = verts[np.unique(tris)]
+        # the frame's top bar often has corners only, so look across the full width
+        frame = p[(np.abs(p[:, 0] - middle) < 1.2) & (p[:, 1] > new_y) & (p[:, 1] < new_y + 1.0)]
+        if len(frame):
+            high = frame[np.argmax(frame[:, 2])]
+            parts.append(mirror((middle, high[1] - 0.03, high[2] - 0.1)))
+    elif len(glass):
         v = glass.reshape(-1, 3)
         front = v[(np.abs(v[:, 0] - middle) < 0.45) & (v[:, 1] > new_y)]
         if len(front):
             high = front[np.argmax(front[:, 2])]
-            z = max(high[2] - 0.08, eye_z + 0.03)
-            spot = np.array((middle, high[1] - 0.05, min(z, roof - 0.06) if roof else z))
+            z = min(max(high[2] - 0.08, eye_z + 0.03), roof - 0.06, highest - 0.1)
+            spot = np.array((middle, high[1] - 0.05, z))
             hung = mirror(spot)
             seen = visible(eye, spot - UP * 0.01, shell)
             factor = float(np.linalg.norm(seen - eye) / np.linalg.norm(spot - UP * 0.01 - eye))
