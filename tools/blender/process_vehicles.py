@@ -1,7 +1,7 @@
 """Vehicle asset processor. Run with Blender:
   blender -b --factory-startup --python process_vehicles.py -- --work DIR --out DIR --reports DIR
 It never writes to the source folder."""
-import argparse, csv, json, os, re, struct, sys, traceback
+import argparse, csv, json, math, os, re, struct, sys, traceback
 import bpy, bmesh
 import numpy as np
 from mathutils import Matrix, Vector
@@ -376,7 +376,10 @@ def int_material(name):
 def build(parts, parent=None):
     for part in parts:
         mesh = bpy.data.meshes.new(part.name)
-        mesh.from_pydata([tuple(v - part.origin) for v in part.verts], [], [f for f, _ in part.faces])
+        # turning parts get their own axis: local -Y here, local +Z in Godot
+        turn = (Vector((0, -1, 0)).rotation_difference(Vector(part.normal)).to_matrix()
+                if part.normal is not None else Matrix.Identity(3))
+        mesh.from_pydata([tuple(turn.inverted() @ Vector(v - part.origin)) for v in part.verts], [], [f for f, _ in part.faces])
         names = sorted({m for _, m in part.faces})
         for n in names:
             mesh.materials.append(int_material(n))
@@ -385,7 +388,7 @@ def build(parts, parent=None):
         mesh.update()
         o = bpy.data.objects.new(part.name, mesh)
         bpy.context.scene.collection.objects.link(o)
-        o.location = Vector(part.origin)
+        o.matrix_world = Matrix.Translation(Vector(part.origin)) @ turn.to_4x4()
         bpy.context.view_layer.update()
         if parent:
             o.parent = parent
@@ -413,6 +416,38 @@ def extract_wheel(body, triangle_ids, centre):
     part.parent = body
     part.matrix_parent_inverse = world.inverted()
 
+def refit_wheel(wheel, old, new, scale):
+    """Resizes and moves the modelled wheel, and turns its axis into local -Y."""
+    v, _, _ = arrays(wheel)
+    axis = np.linalg.svd(v - v.mean(0), full_matrices=False)[2][2]
+    if axis[1] > 0:
+        axis = -axis  # towards the driver
+    turn = Vector((0, -1, 0)).rotation_difference(Vector(axis)).to_matrix().to_4x4()
+    target = Matrix.Translation(Vector(new)) @ turn
+    move = (target.inverted() @ Matrix.Translation(Vector(new)) @ Matrix.Scale(scale, 4)
+            @ Matrix.Translation(-Vector(old)) @ wheel.matrix_world)
+    wheel.data = wheel.data.copy()
+    wheel.data.transform(move)
+    wheel.matrix_world = target
+    bpy.context.view_layer.update()
+
+def move_and_remove(body, moves, remove):
+    """Slides the listed pieces (triangle ids) and then deletes the others."""
+    v, t, poly = arrays(body)
+    inverse = body.matrix_world.inverted()
+    for ids, offset in moves:
+        for i in np.unique(t[ids]):
+            body.data.vertices[int(i)].co = inverse @ Vector(v[i] + offset)
+    if remove:
+        wanted = set(poly[np.concatenate(remove)].tolist())
+        bm = bmesh.new()
+        bm.from_mesh(body.data)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in wanted], context="FACES")
+        bm.to_mesh(body.data)
+        bm.free()
+    body.data.update()
+
 def eye_point(centre, height, tris_):
     """The driver's eye behind the wheel, 10 cm under the roof if there is one."""
     seat = Vector(centre) + Vector((0, -0.36, 0))
@@ -424,23 +459,24 @@ def eye_point(centre, height, tris_):
     return seat + Vector((0, 0, height))
 
 def add_interior(name, folder):
-    """Adds only what a vehicle is missing. Returns a note, the triangles added
-    to LOD0, separate cockpit parts (or None) and the driver's eye position."""
+    """Fits or adds the interior. Returns a note, the triangles added to LOD0,
+    separate cockpit parts (or None), the driver's eye position and the things
+    that still need a hand."""
     objs = meshes()
     road = [o for o in objs if is_wheel(o)]
     middle = float(np.median([sum(b.x for b in bounds([o])) / 2 for o in road])) if road else 0.0
     steering = next((o for o in objs if "steering" in o.name.lower()), None)
     if re.search(r"motorcycle|moped|^scooter", name):
         if steering is None:
-            return "Two-wheeler without a separate handlebar object: not changed.", 0, None, None
+            return "Two-wheeler without a separate handlebar object: not changed.", 0, None, None, []
         parts = interior.two_wheeler(soup([steering]))
         build(parts, steering)
         return ("Added a small speedometer and fuel cluster to the handlebars.",
-                sum(map(interior.triangles, parts)), None, None)
+                sum(map(interior.triangles, parts)), None, None, [])
     if folder == "Motorcycles" or re.search(r"bike|scooter|tuk-tuk", name):
-        return "Handlebar vehicle: nothing needed or no safe position. Not changed.", 0, None, None
+        return "Handlebar vehicle: nothing needed or no safe position. Not changed.", 0, None, None, []
     if re.search(r"race-car|dragster", name):
-        return "Open single-seat racer: left as modelled.", 0, None, None
+        return "Open single-seat racer: left as modelled.", 0, None, None, []
     glass = [o for o in objs if "window" in o.name.lower()
              or any(s.material and "glass" in s.material.name.lower() for s in o.material_slots)]
     see_through = any(s.material and (getattr(s.material, "surface_render_method", "") == "BLENDED")
@@ -462,19 +498,23 @@ def add_interior(name, folder):
             else:
                 seat = interior.find_driver_seat(v, t, middle)
                 if seat is None:
-                    return "See-through cabin without a recognisable seat or wheel: not changed.", 0, None, None
+                    return "See-through cabin without a recognisable seat or wheel: not changed.", 0, None, None, []
                 centre, radius, made = interior.missing_wheel(seat)
                 wheel_added = True
-        body_tris = soup([o for o in meshes() if o not in glass and o not in road and o.name != "SteeringWheel"])
-        parts = made + interior.finish_cabin(body_tris, soup(glass), centre, radius, middle)
-        build(parts, body)
-        note = "Existing cabin kept. Added gauges, gear selector, handbrake, mirror and handles where they fit"
-        note += ", plus a steering wheel." if wheel_added else "."
-        point, clear = interior.driver_eye(centre, soup([o for o in meshes() if o not in glass and o not in road]), soup(glass))
-        eye = Vector(point)
-        if not clear:
-            note += " No clear first-person view found: set the camera by hand."
-        return note, sum(map(interior.triangles, parts)), None, eye
+        if wheel_added:
+            build(made, body)
+        wheel = next(o for o in meshes() if o is steering) if steering else bpy.data.objects["SteeringWheel"]
+        v, t, _ = arrays(body)
+        fit = interior.refit_cabin(v, t, soup(glass), centre, radius, middle, interior.style_for(name))
+        move_and_remove(body, fit["moves"], fit["remove"])
+        refit_wheel(wheel, centre, fit["centre"], fit["radius"] / radius)
+        build(fit["parts"], body)
+        note = (f"Cabin fitted to the driver: wheel {fit['radius'] * 200:.0f} cm with a new column, numbered dials, "
+                "dashboard fascia, mirror, headrests where there is room, gear selector and handbrake.")
+        if wheel_added:
+            note += " The model had no steering wheel: one was added."
+        added = sum(map(interior.triangles, fit["parts"])) + sum(map(interior.triangles, made))
+        return note, added, None, Vector(fit["eye"]), fit["problems"]
     if glass:
         screen = soup(glass)
     else:
@@ -484,7 +524,7 @@ def add_interior(name, folder):
     shift = np.array((middle, 0, 0))
     screen = interior.windscreen(screen - shift, top) if len(screen) else None
     if screen is None:
-        return "Closed body and no windscreen found: needs manual modelling. Not changed.", 0, None, None
+        return "Closed body and no windscreen found: needs manual modelling. Not changed.", 0, None, None, []
     style = interior.style_for(name)
     extra = "police" if "police" in name else ("taxi" if "taxi" in name else None)
     parts = interior.cockpit(screen, style, extra)
@@ -494,15 +534,16 @@ def add_interior(name, folder):
     wheel = next(p for p in parts if p.name == "SteeringWheel")
     eye = eye_point(wheel.origin, 0.3, soup(others + glass))
     return (f"Painted windows on a closed body: added a separate first-person {style} cockpit file. Exterior unchanged.",
-            0, parts, eye)
+            0, parts, eye, [])
 
 def render_cabin(path, eye):
     scene = bpy.context.scene
     cam = bpy.data.objects.new("eye", bpy.data.cameras.new("eye"))
     scene.collection.objects.link(cam)
-    cam.data.lens, cam.data.clip_start = 20, 0.03
+    cam.data.sensor_fit, cam.data.clip_start = "VERTICAL", 0.04
+    cam.data.lens = cam.data.sensor_height / (2 * math.tan(math.radians(36)))  # the game's 72 degrees
     cam.location = eye
-    cam.rotation_euler = Vector((0.1, 1, -0.18)).to_track_quat("-Z", "Y").to_euler()
+    cam.rotation_euler = Vector((0.0, 1, -0.17)).to_track_quat("-Z", "Y").to_euler()
     scene.camera = cam
     for energy, offset, kind in ((6.0, (0.06, 0.1, -0.02), "POINT"), (2.5, (0, 0, 0), "SUN")):
         light = bpy.data.objects.new("l", bpy.data.lights.new("l", kind))
@@ -513,7 +554,7 @@ def render_cabin(path, eye):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = 12
-    scene.render.resolution_x, scene.render.resolution_y = 420, 300
+    scene.render.resolution_x, scene.render.resolution_y = 480, 270
     scene.render.film_transparent = True
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
@@ -576,7 +617,7 @@ def render(path):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = 8
-    scene.render.resolution_x, scene.render.resolution_y = 420, 300
+    scene.render.resolution_x, scene.render.resolution_y = 480, 270
     scene.render.film_transparent = True
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
@@ -616,7 +657,8 @@ def process(model, work, out, reports):
             reduce(level, body, wheel, folder)
             cockpit, eye, added = None, None, 0
             if level == "LOD0":
-                row["interior"], added, cockpit, eye = add_interior(name, folder)
+                row["interior"], added, cockpit, eye, unfinished = add_interior(name, folder)
+                problems.extend(unfinished)
                 row["interior_tris"] = added
                 if eye:  # in Godot axes: x right, y up, z back
                     row["driver_eye"] = f"{eye.x:.2f} {eye.z:.2f} {-eye.y:.2f}"

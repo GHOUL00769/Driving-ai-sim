@@ -18,6 +18,7 @@ class Part:
     def __init__(self, name, origin=(0, 0, 0)):
         self.name, self.origin = name, np.array(origin, float)
         self.verts, self.faces = [], []  # faces: (indices, material)
+        self.normal = None  # set on turning parts: their axis, towards the driver
 
     def poly(self, points, material):
         n = len(self.verts)
@@ -60,6 +61,23 @@ def flat(part, centre, normal, w, h, material, angle=0.0):
     u, v = u * math.cos(angle) + v * math.sin(angle), v * math.cos(angle) - u * math.sin(angle)
     part.poly([centre + u * sx * w / 2 + v * sy * h / 2 for sx, sy in ((-1,-1),(1,-1),(1,1),(-1,1))], material)
 
+SEGMENTS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "8": "abcdefg",
+            "E": "afged", "F": "afge"}
+STROKES = {"a": (0, 1, 1, 0), "g": (0, 0, 1, 0), "d": (0, -1, 1, 0), "f": (-1, .5, 0, 1),
+           "b": (1, .5, 0, 1), "e": (-1, -.5, 0, 1), "c": (1, -.5, 0, 1)}
+DIAL_START, DIAL_END, DIAL_MAX_KMH = 220.0, -40.0, 120.0  # needle angles (degrees) at zero and full
+
+def lettering(part, text, centre, normal, height, material="Int_White"):
+    """Seven-segment characters, so dials and readouts need no texture."""
+    u, v, n = facing(normal)
+    w, t = height * 0.5, height * 0.14
+    for i, ch in enumerate(text):
+        c = centre + u * (i - (len(text) - 1) / 2) * w * 1.35
+        for name in SEGMENTS[ch]:
+            x, y, flat_, upright = STROKES[name]
+            flat(part, c + u * x * w / 2 + v * y * height / 2 + n * 0.0005, n,
+                 w if flat_ else t, height / 2 if upright else t, material)
+
 def instruments(centre, width):
     """Speedometer, fuel gauge, gear display and warning lamps, facing the driver."""
     normal = unit(np.array([0, -1.0, 0.25]))
@@ -71,12 +89,20 @@ def instruments(centre, width):
     needles = []
     for name, dx, radius in (("Needle_Speed", -0.07, 0.062), ("Needle_Fuel", 0.075, 0.042)):
         d = c + u * dx * k + n * 0.002
-        disc(pod, d, n, radius * k, "Int_Trim")
+        disc(pod, d, n, radius * k, "Int_Trim", 16)
+        at = lambda t, r: d + (u * math.cos(math.radians(t)) + v * math.sin(math.radians(t))) * r * k + n * 0.0015
+        if radius > 0.05:  # numbers that match the game: 0, 40, 80 and 120 km/h
+            for kmh in (0, 40, 80, 120):
+                lettering(pod, str(kmh), at(DIAL_START + (DIAL_END - DIAL_START) * kmh / DIAL_MAX_KMH, radius * 0.5), n, 0.011 * k)
+        else:
+            lettering(pod, "E", at(DIAL_START - 20, radius * 0.45), n, 0.012 * k)
+            lettering(pod, "F", at(DIAL_END + 20, radius * 0.45), n, 0.012 * k)
         for t in np.linspace(math.radians(220), math.radians(-40), 7 if radius > 0.05 else 3):
             flat(pod, d + (u * math.cos(t) + v * math.sin(t)) * radius * 0.8 * k + n * 0.001, n,
                  0.004 * k, 0.012 * k, "Int_White", t - math.pi / 2)
         needle = Part(name, d + n * 0.004)  # pivot at the dial centre, turns about the face normal
-        tilt = math.radians(210)
+        needle.normal = n
+        tilt = math.radians(DIAL_START)  # modelled at zero / empty
         tip = (u * math.cos(tilt) + v * math.sin(tilt))
         side = np.cross(n, tip)
         needle.poly([needle.origin - side * 0.004 * k, needle.origin + tip * radius * 0.85 * k,
@@ -84,10 +110,14 @@ def instruments(centre, width):
         if np.cross(needle.verts[1] - needle.verts[0], needle.verts[2] - needle.verts[0]) @ n < 0:
             needle.faces[0] = (needle.faces[0][0][::-1], "Int_Red")
         needles.append(needle)
-    g = c + u * 0.02 * k + v * 0.038 * k + n * 0.002  # gear display showing N
-    flat(pod, g, n, 0.034 * k, 0.042 * k, "Int_Trim")
-    for dx, angle in ((-0.009, 0.0), (0.009, 0.0), (0.0, 0.55)):
-        flat(pod, g + u * dx * k + n * 0.001, n, 0.005 * k, 0.028 * k, "Int_White", angle)
+    g = c + u * 0.006 * k + v * 0.042 * k + n * 0.002
+    flat(pod, g, n, 0.03 * k, 0.04 * k, "Int_Trim")
+    # The gear readout is its own piece: the game replaces it with the real gear.
+    glyph = Part("Gear_Display", g + n * 0.002)
+    glyph.normal = n
+    for dx, angle in ((-0.007, 0.0), (0.007, 0.0), (0.0, 0.5)):
+        flat(glyph, g + u * dx * k + n * 0.002, n, 0.004 * k, 0.026 * k, "Int_White", angle)
+    needles.append(glyph)
     for i, mat in enumerate(("Int_Red", "Int_Amber", "Int_White")):
         flat(pod, c + u * (0.004 + i * 0.016) * k - v * 0.048 * k + n * 0.002, n, 0.01 * k, 0.01 * k, mat)
     return [pod] + needles
@@ -96,6 +126,7 @@ def steering_wheel(centre, radius, tilt=0.4):
     part = Part("SteeringWheel", centre)
     c = np.array(centre, float)
     n = unit(np.array([0, -1.0, tilt]))
+    part.normal = n
     u, v, _ = facing(n)
     ring = lambda t, r, o: c + (u * math.cos(t) + v * math.sin(t)) * r + n * o
     seg, t = 16, 2 * math.pi / 16
@@ -198,11 +229,16 @@ def find_steering_wheel(verts, tris, middle=0.0):
     if best is None:
         return None
     c, r, ids = best
+    rim = verts[np.unique(tris[ids])]
+    axis = np.linalg.svd(rim - rim.mean(0), full_matrices=False)[2][2]
     extra = [ids]
     for other in pieces:
         p = verts[np.unique(tris[other])]
         oc = (p.min(0) + p.max(0)) / 2
-        if other is not ids and np.linalg.norm(oc - c) < 0.35 * r and np.ptp(p, axis=0).max() < 1.2 * r:
+        depth = (p - c) @ axis
+        inside = np.linalg.norm(p - c - np.outer(depth, axis), axis=1).max() < 1.12 * r and np.abs(depth).max() < 0.07
+        hub = np.linalg.norm(oc - c) < 0.35 * r and np.ptp(p, axis=0).max() < 1.2 * r
+        if other is not ids and (hub or inside):  # spokes and horn button turn with the rim
             extra.append(other)
     return c, r, np.concatenate(extra)
 
@@ -263,41 +299,195 @@ def windscreen(tris, height):
 
 # ---- the three cases ---------------------------------------------------------
 
-def finish_cabin(body_tris, glass_tris, wheel, radius, middle=0.0):
-    """A see-through cabin with seats and a wheel: add only the small parts."""
-    wx, wy, wz = wheel
+def boxes_of(verts, tris):
+    """(triangle ids, lowest corner, highest corner) of every connected piece."""
+    out = []
+    for ids in islands(verts, tris):
+        p = verts[np.unique(tris[ids])]
+        out.append((ids, p.min(0), p.max(0)))
+    return out
+
+def headroom(x, y, z, tris):
+    """Height of the roof above a point, or None in an open car."""
+    hit = ray((x, y, z), UP, tris)
+    return z + hit if hit else None
+
+def visible(eye, point, tris):
+    """`point`, or the nearest spot to it along the line of sight that is not
+    hidden behind the body."""
+    way = np.array(point, float) - eye
+    far = float(np.linalg.norm(way))
+    hit = ray(eye, way, tris)
+    return eye + way / far * (hit - 0.04) if hit and hit < far + 0.02 else np.array(point, float)
+
+def resize(parts, about, factor):
+    for part in parts:
+        part.verts = [about + (v - about) * factor for v in part.verts]
+        part.origin = about + (part.origin - about) * factor
+
+def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style):
+    """Fits a see-through cabin to a driver. verts/tris: the body without the
+    steering wheel. Returns what to move, delete and add; nothing is changed here.
+    The wheel keeps its own design: it is only resized and moved."""
+    wx, wy, wz = (float(q) for q in wheel)
     side_of_driver = -1 if wx < middle else 1
-    parts = instruments((wx, wy + 0.13, wz + radius * 0.55), min(0.34, radius * 1.9))
-    down = lambda x, y: ray((x, y, wz), -UP, body_tris)
-    drop = down(middle, wy - 0.02)
-    floor = wz - drop if drop else wz - 0.5
-    between = down(middle, wy - 0.4)
-    bench = between is not None and (wz - between) - floor > 0.1
-    if bench:  # a bench seat has no room between: column shifter, brake under the dash
-        parts.append(gear_selector((wx - side_of_driver * radius * 1.25, wy + 0.06, wz - 0.18)))
-        parts.append(handbrake((wx + side_of_driver * radius * 1.1, wy + 0.1, wz - 0.3)))
+    big = style in ("truck", "bus", "van")
+    problems, parts, moves = [], [], []
+    screen = windscreen(glass - np.array((middle, 0, 0)), float(verts[:, 2].max())) if len(glass) else None
+    base = float(np.percentile(screen[:, :, 2], 2)) if screen is not None else wz - 0.05
+    pieces = boxes_of(verts, tris)
+    # only the body shell and the glass count as a roof, not seats or trim
+    shell = np.vstack([verts[tris[ids]] for ids, _, _ in pieces if len(ids) > 400] + ([glass] if len(glass) else []))
+    roofs = [r for r in (headroom(wx, wy - d, max(base, wz), shell) for d in (0.35, 0.45)) if r]
+    roof = min(roofs) if roofs else None
+    eye_z = base + 0.40
+    if roof:
+        eye_z = min(eye_z, roof - 0.08)
+    if eye_z < base + 0.22:
+        eye_z = base + 0.22
+        problems.append("very low roof")
+    radius = float(np.clip(0.34 * (eye_z - base) + 0.045, 0.125, 0.22 if big else 0.18))
+    radius = min(radius, old_radius * 1.1)
+    top = eye_z - 0.11
+    glass_ahead = ray((wx, wy, top), FORWARD, glass) if len(glass) else None
+    new_y = wy if glass_ahead is None else wy + float(np.clip(glass_ahead - 0.14, -0.15, 0.12))
+    # the wheel stands in front of the dashboard, never sunk into it
+    start = new_y - 0.12  # just behind the wheel, ahead of the seat back
+    faces = [ray((wx + dx * radius, start, top - (0.92 - dz) * radius), FORWARD, verts[tris])
+             for dx in (-0.7, 0.0, 0.7) for dz in (-0.5, 0.0, 0.35)]
+    faces = [f for f in faces if f and f > 0.05]  # nearer than that is the seat, not the dash
+    if faces:
+        new_y = max(new_y - 0.2, min(new_y, start + min(faces) - 0.05))
+    centre = np.array((wx, new_y, top - 0.92 * radius))
+    eye = np.array((wx, new_y - 0.43, eye_z))
+
+    # the modelled steering column: a thin rod next to the old wheel
+    remove = [ids for ids, lo, hi in pieces if len(ids) <= 60 and hi[0] - lo[0] < 0.12 and hi[1] - lo[1] > 0.12
+              and np.linalg.norm((lo + hi) / 2 - np.array((wx, wy, wz))) < 0.4]
+    # front seat: the foremost upright cushion behind the wheel in front of the driver
+    seats = [(ids, lo, hi) for ids, lo, hi in pieces
+             if 0.36 < hi[0] - lo[0] < 1.9 and lo[0] - 0.05 <= wx <= hi[0] + 0.05 and len(ids) <= 400
+             and wy - 1.1 < (lo[1] + hi[1]) / 2 < wy + 0.1 and hi[1] - lo[1] < 0.55 and hi[2] - lo[2] < 0.85
+             and hi[2] < (roof if roof else base + 0.9) + 0.05 and hi[2] > base - 0.25]
+    backs = [q for q in seats if q[2][2] - q[1][2] > 0.2 and q[2][1] - q[1][1] < 0.34]
+    back = max(backs, key=lambda q: q[2][1], default=None)
+    floor_drop = ray((middle, new_y - 0.4, eye_z - 0.15), -UP, verts[tris])
+    floor = eye_z - 0.15 - floor_drop if floor_drop else base - 0.45
+    seat_top = None
+    if back is not None:
+        ids, lo, hi = back
+        want = max(0.0, float(hi[1]) - (eye[1] - 0.08))
+        behind = [q[2][1] for q in backs if q[2][1] < lo[1]]
+        limit = min(0.45, float(lo[1]) - max(behind) + 0.05) if behind else 0.45
+        shift = min(want, max(limit, 0.0))
+        if want - shift > 0.05:
+            problems.append("front seat cannot move back far enough")
+        if shift > 0.005:
+            offset = np.array((0.0, -shift, 0.0))
+            moves.append((ids, offset))
+            for cid, clo, chi in seats:  # its own cushion moves with it
+                if cid is not ids and chi[2] - clo[2] <= 0.2 and abs((clo[1] + chi[1]) / 2 - hi[1]) < 0.35:
+                    moves.append((cid, offset))
+        seat_top = (float(lo[1]) - shift, float(hi[1]) - shift, float(hi[2]))
     else:
-        parts.append(gear_selector((middle, wy - 0.12, floor)))
-        parts.append(handbrake((middle - side_of_driver * 0.04, wy - 0.28, floor + 0.06)))
-    if len(glass_tris):
-        v = glass_tris.reshape(-1, 3)
-        front = v[(np.abs(v[:, 0] - middle) < 0.45) & (v[:, 1] > wy)]
+        eye_back = eye[1] - 0.16
+        for x in (wx, 2 * middle - wx):
+            seat = Part("Seat_" + ("L" if x < middle else "R"))
+            seat.box((x, eye_back, base - 0.02), (0.46, 0.1, 0.42), "Int_Seat")
+            seat.box((x, eye_back + 0.22, base - 0.26), (0.46, 0.4, 0.09), "Int_Seat")
+            parts.append(seat)
+        seat_top = (eye_back - 0.05, eye_back + 0.05, base + 0.19)
+    for x in (wx, 2 * middle - wx):
+        y = seat_top[0] + 0.06
+        above = headroom(x, y, seat_top[2] + 0.005, shell)
+        height = 0.14 if above is None else min(0.14, above - 0.02 - seat_top[2])
+        if height >= 0.05:
+            rest = Part("Headrest_" + ("L" if x < middle else "R"))
+            rest.box((x, y, seat_top[2] + height / 2), (0.2, 0.08, height), "Int_Seat")
+            parts.append(rest)
+        elif x == wx:
+            problems.append("no room for headrests")
+
+    column = Part("Steering_Column")
+    end = centre + np.array((0.0, 0.2, -0.13))
+    column.bar(centre + np.array((0, 0.015, -0.008)), end, 0.042, "Int_Dark")
+    column.bar(centre + (end - centre) * 0.45, end, 0.08, "Int_Trim")
+    parts.append(column)
+    # fascia under the windscreen, as wide as this cabin, with a centre stack
+    fy, fz = new_y + 0.2, base - 0.1
+    reach = [ray((middle, fy - 0.08, fz), (side, 0, 0), verts[tris]) for side in (-1, 1)]
+    half = [min(q, 1.1) - 0.02 if q else abs(wx - middle) + 0.25 for q in reach]
+    dash = Part("Dashboard_Fascia")
+    dash.box((middle + (half[1] - half[0]) / 2, fy, fz), (half[0] + half[1], 0.07, 0.11), "Int_Trim")
+    dash.box((middle + (half[1] - half[0]) / 2, fy - 0.045, fz + 0.058), (half[0] + half[1], 0.07, 0.014), "Int_Dark")
+    dash.box((middle, fy - 0.05, fz - 0.04), (0.24, 0.05, 0.17), "Int_Dark")
+    flat(dash, np.array((middle, fy - 0.076, fz - 0.005)), -FORWARD, 0.17, 0.06, "Int_Mirror")  # radio screen
+    for i in (-1, 0, 1):
+        dash.box((middle + i * 0.055, fy - 0.08, fz - 0.075), (0.028, 0.012, 0.028), "Int_Metal")
+    passenger = 2 * middle - wx
+    flat(dash, np.array((passenger, fy - 0.036, fz - 0.015)), -FORWARD, 0.28, 0.005, "Int_Dark")  # glovebox
+    parts.append(dash)
+    # seen from the eye, the dials sit in the upper half of the wheel, above the hub
+    through = centre[2] + radius * 0.55
+    pod_y = new_y + 0.09
+    pod_z = eye_z + (through - eye_z) * (pod_y - eye[1]) / (new_y - eye[1])
+    width = min(0.3, radius * 1.8)
+    # both dials must be in sight. If the dashboard would hide them, raise the
+    # cluster inside the rim, then bring it a little towards the driver.
+    whole = verts[tris]
+    best = (0.0, None)
+    for lift in np.arange(0.0, 0.055, 0.01):
+        pod = np.array((wx, pod_y, pod_z + lift))
+        factor = 1.0
+        for dx in (-width * 0.22, width * 0.22):
+            for dz in (-0.02, 0.01):
+                spot = pod + np.array((dx, 0.0, dz))
+                seen = visible(eye, spot, whole)
+                factor = min(factor, float(np.linalg.norm(seen - eye) / np.linalg.norm(spot - eye)))
+        if factor > best[0] + 1e-3:
+            best = (factor, pod)
+        if factor >= 0.9:
+            break
+    factor, pod = best
+    cluster = instruments(pod, width)
+    if factor < 1.0:  # shrink about the eye: same picture, nearer to the driver
+        resize(cluster, eye, max(factor, 0.88))  # any nearer and it leaves the wheel behind
+    if factor < 0.86:
+        problems.append("dashboard partly hides the dials")
+    parts += cluster
+
+    bench = back is not None and back[2][0] - back[1][0] > 0.9
+    if bench:  # a bench seat has no room between: column shifter, brake under the dash
+        parts.append(gear_selector((wx - side_of_driver * radius * 1.45, new_y + 0.08, centre[2] - 0.17)))
+        parts.append(handbrake((wx + side_of_driver * radius * 1.25, new_y + 0.12, max(floor + 0.05, base - 0.22))))
+    else:
+        parts.append(gear_selector((middle, new_y - 0.08, base - 0.44)))
+        parts.append(handbrake((middle - side_of_driver * 0.05, new_y - 0.2, base - 0.42)))
+    if len(glass):
+        v = glass.reshape(-1, 3)
+        front = v[(np.abs(v[:, 0] - middle) < 0.45) & (v[:, 1] > new_y)]
         if len(front):
-            top = front[np.argmax(front[:, 2])]
-            parts.append(mirror((middle, top[1] - 0.06, top[2] - 0.1)))
+            high = front[np.argmax(front[:, 2])]
+            z = max(high[2] - 0.08, eye_z + 0.03)
+            spot = np.array((middle, high[1] - 0.05, min(z, roof - 0.06) if roof else z))
+            hung = mirror(spot)
+            seen = visible(eye, spot - UP * 0.01, shell)
+            factor = float(np.linalg.norm(seen - eye) / np.linalg.norm(spot - UP * 0.01 - eye))
+            if factor < 1.0:
+                resize([hung], eye, max(factor, 0.6))
+            parts.append(hung)
     for side in (-1, 1):
-        reach = ray((middle + side * 0.3, wy - 0.15, wz + 0.02), (side, 0, 0), body_tris)
-        if reach and reach < 0.75:
-            parts.append(handle((middle + side * (0.3 + reach - 0.02), wy - 0.15, wz + 0.02), side))
-    return parts
+        hit = ray((middle + side * 0.3, new_y - 0.2, base - 0.08), (side, 0, 0), verts[tris])
+        if hit and hit < 0.9:
+            parts.append(handle((middle + side * (0.3 + hit - 0.02), new_y - 0.2, base - 0.08), side))
+    return {"centre": centre, "radius": radius, "eye": eye, "roof": roof, "base": base,
+            "moves": moves, "remove": remove, "parts": parts, "problems": problems}
 
 def missing_wheel(seat_back):
-    """A steering wheel and column for a cabin that has seats but no wheel."""
+    """A steering wheel for a cabin that has seats but no wheel."""
     x, y, z = seat_back
     centre = np.array([x, y + 0.6, z + 0.12])
-    column = Part("Steering_Column")
-    column.bar(centre, centre + np.array([0, 0.24, -0.13]), 0.045, "Int_Dark")
-    return centre, 0.17, [steering_wheel(centre, 0.17), column]
+    return centre, 0.17, [steering_wheel(centre, 0.17)]
 
 STYLES = {  # wheel radius, dash depth, seat drop below the windscreen, seat material, rows
     "sedan": (0.17, 0.30, 0.56, "Int_Seat", 2), "sports": (0.155, 0.28, 0.52, "Int_Sport", 1),
