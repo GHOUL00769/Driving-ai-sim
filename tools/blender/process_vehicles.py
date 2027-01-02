@@ -498,6 +498,14 @@ def build_first_person(fp, path):
                                  ("FP_Glass", data["glass"], glass_material())):
         if len(part):
             triangle_mesh(name, part, [material], [0] * len(part))
+    o = bpy.data.objects["FP_Body"]
+    for m in o.data.materials:
+        image = next((n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image), None)
+        print("DBG", m.name, image and (image.name, tuple(image.size), image.has_data))
+    u = np.array([tuple(d.uv) for d in o.data.uv_layers.active.data])
+    area = lambda t: float(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2) if len(t) else 0
+    print("DBG uv", u.min(0), u.max(0), "area body", area(body), "glass", area(data["glass"]),
+          "glass low/high", data["glass"].reshape(-1, 3).min(0), data["glass"].reshape(-1, 3).max(0))
     build(data["parts"])
     new = [o for o in bpy.context.scene.objects if o not in before]
     bpy.ops.object.select_all(action="DESELECT")
@@ -601,7 +609,10 @@ def render_cabin(path, eye):
     scene.cycles.samples = 12
     scene.render.resolution_x, scene.render.resolution_y = 480, 270
     scene.world = bpy.data.worlds.new("sky")  # so that windows show as openings
-    scene.world.color = (0.35, 0.55, 0.8)
+    scene.world.use_nodes = True
+    sky = scene.world.node_tree.nodes["Background"]
+    sky.inputs["Color"].default_value = (0.35, 0.55, 0.8, 1.0)
+    sky.inputs["Strength"].default_value = 0.6
     scene.render.film_transparent = False
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
