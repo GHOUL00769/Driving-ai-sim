@@ -528,7 +528,7 @@ def build_first_person(fp, path):
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, use_selection=True)
     return sum(tris(o) for o in new)
 
-def add_interior(name, folder):
+def add_interior(name, folder, painted=True):
     """Fits or adds the interior. Returns a note, the triangles added to LOD0,
     first-person data (or None), the driver's eye position and the things that
     still need a hand."""
@@ -588,6 +588,8 @@ def add_interior(name, folder):
         added = sum(map(interior.triangles, fit["parts"])) + sum(map(interior.triangles, made))
         return note, added, None, Vector(fit["eye"]), fit["problems"]
     # Painted windows: a first-person copy of the body and windows, cut open.
+    if not painted:  # distant levels keep the painted body as it is
+        return "", 0, None, None, []
     bodies = [o for o in others if "body" in o.name.lower()] or [max(others, key=tris)]
     body_tris, uvs, materials, colours, colour_name = body_data(bodies)
     panes = soup(glass) if glass else None
@@ -598,12 +600,20 @@ def add_interior(name, folder):
     data = interior.first_person(body_tris, uvs, panes, dark, middle, interior.style_for(name), extra)
     if data is None:
         return "Closed body and no windscreen found: needs manual modelling. Not changed.", 0, None, None, []
-    data["glass"] = panes if panes is not None else data["windows"]
+    data["glass"] = data["glass_seen"]
     fp = {"data": data, "tris": body_tris, "uvs": uvs, "materials": materials, "colours": colours, "colour_name": colour_name,
           "replaces": [o.name for o in bodies + glass]}
     note = (f"Painted windows: added a first-person file with this vehicle's own body cut open, see-through "
             f"glass, lining and a fitted interior (wheel {data['radius'] * 200:.0f} cm). Third person unchanged.")
     return note, sum(map(interior.triangles, data["parts"])), fp, Vector(data["eye"]), data["problems"]
+
+# What is too small to see from outside, and so is left out of distant levels.
+TINY = {"LOD1": r"Needle_|Gear_Display|Gear_Selector|Handbrake|Door_Handle|_Lever",
+        "LOD2": r"Needle_|Gear_Display|Gear_Selector|Handbrake|Door_Handle|_Lever|Instrument_Cluster|Mirror"}
+
+def pivots():
+    return {clean_name(o.name): o.matrix_world.translation.copy() for o in meshes()
+            if is_wheel(o) or re.search("steering|handlebar", o.name, re.I)}
 
 def render_cabin(path, eye):
     scene = bpy.context.scene
@@ -665,6 +675,11 @@ def validate(path, source, level, limit):
             lo, hi = bounds([o])
             if ((lo + hi) / 2 - o.matrix_world.translation).length > 0.02:
                 errors.append(f"{level}: {o.name} pivot is off centre")
+    for o in meshes():
+        if o.name.startswith("SteeringWheel") or "steering_wheel" in o.name.lower():
+            lo, hi = bounds([o])
+            if ((lo + hi) / 2 - o.matrix_world.translation).length > 0.05:
+                errors.append(f"{level}: {o.name} does not turn about its centre")
     if any(max(t) > limit for t in s["textures"]):
         errors.append(f"{level}: texture larger than {limit}px")
     if source["textures"] and not s["textures"]:
@@ -714,7 +729,7 @@ def process(model, work, out, reports):
             return row
         target = os.path.join(out, folder, name)
         os.makedirs(target, exist_ok=True)
-        lights = []
+        lights, turning = [], {}
         for level, body, wheel, texture in LODS:
             load(path)
             before = sum(tris(o) for o in meshes())
@@ -728,9 +743,9 @@ def process(model, work, out, reports):
                 if dropped:
                     problems.append(f"{dropped} degenerate or duplicate faces removed")
             baked = stats()  # expected size and names, after turning
-            reduce(level, body, wheel, folder)
             cockpit, eye, added = None, None, 0
             if level == "LOD0":
+                reduce(level, body, wheel, folder)
                 row["interior"], added, cockpit, eye, unfinished = add_interior(name, folder)
                 problems.extend(unfinished)
                 row["interior_tris"] = added
@@ -740,12 +755,28 @@ def process(model, work, out, reports):
                     baked = dict(baked, size_m=[max(a, min(b, a + 0.12)) for a, b in zip(baked["size_m"], now)])
                 if eye:  # in Godot axes: x right, y up, z back
                     row["driver_eye"] = f"{eye.x:.2f} {eye.z:.2f} {-eye.y:.2f}"
+            else:
+                # the same cabin as up close, so nothing jumps when levels swap
+                reduce("LOD0", body, wheel, folder)
+                add_interior(name, folder, painted=False)
+                for o in [o for o in meshes() if re.search(TINY[level], o.name)]:
+                    bpy.data.objects.remove(o)
+                reduce(level, body, wheel, folder)
+                if re.search(r"bike|scooter|moped|tuk-tuk|race-car|dragster", name):
+                    now = stats()["size_m"]
+                    baked = dict(baked, size_m=[max(a, min(b, a + 0.12)) for a, b in zip(baked["size_m"], now)])
             dest = os.path.join(target, f"{name}_{level}.glb")
             bpy.ops.export_scene.gltf(filepath=dest, export_format="GLB", export_yup=True,
                                       export_image_format="AUTO")
             result, found = validate(dest, baked, level, texture)
             errors += found
             if result:
+                found_pivots = pivots()  # of the exported file, just validated
+                if level == "LOD0":
+                    turning = found_pivots
+                else:
+                    errors += [f"{level}: {n} pivot differs from LOD0" for n, at in turning.items()
+                               if n not in found_pivots or (found_pivots[n] - at).length > 0.03]
                 row[level.lower() + "_tris"] = result["triangles"]
                 if level == "LOD0":
                     row["processed_bytes"] = os.path.getsize(dest)

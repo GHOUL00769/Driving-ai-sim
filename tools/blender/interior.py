@@ -674,8 +674,26 @@ def first_person(tris, uvs, panes, dark, middle, style, extra=None):
     for tri in body[inner]:
         n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
         lining.append((tri - unit(n) * 0.004)[::-1])
-    return {"kept": kept, "dash": np.array([bary @ tris[i] for i, bary in under]).reshape(-1, 3, 3), "windows": np.array(windows).reshape(-1, 3, 3), "lining": np.array(lining).reshape(-1, 3, 3), "parts": parts,
+    # The first-person camera is fixed, so what it can never see is left out.
+    kept = [q for q, seen in zip(kept, in_view(body[:len(kept)], eye)) if seen]
+    under = [q for q, seen in zip(under, in_view(body[len(body) - len(under):], eye)) if seen]
+    lining = np.array(lining).reshape(-1, 3, 3)
+    facing_eye = (np.cross(lining[:, 1] - lining[:, 0], lining[:, 2] - lining[:, 0]) * (eye - lining.mean(1))).sum(1) > 0
+    lining = lining[in_view(lining, eye) & facing_eye]
+    glass = np.asarray(glass).reshape(-1, 3, 3)
+    return {"glass_seen": glass[in_view(glass, eye)], "kept": kept, "dash": np.array([bary @ tris[i] for i, bary in under]).reshape(-1, 3, 3), "windows": np.array(windows).reshape(-1, 3, 3), "lining": lining, "parts": parts,
             "eye": eye, "radius": r, "problems": fit["problems"]}
+
+VIEW_LOOK = unit(np.array((0.0, 1.0, -0.17)))  # how the first-person camera is aimed
+
+def in_view(tris, eye):
+    """False for triangles wholly outside one side of the camera's view. The
+    limits are wider than the game's 72 degrees on a very wide phone screen."""
+    right = unit(np.cross(VIEW_LOOK, UP))
+    p = np.asarray(tris).reshape(-1, 3, 3) - eye
+    depth, x, y = p @ VIEW_LOOK, p @ right, p @ np.cross(right, VIEW_LOOK)
+    out = (depth < 0.02, x > depth * 2.1, -x > depth * 2.1, y > depth * 0.85, -y > depth * 0.85)
+    return ~np.logical_or.reduce([side.all(1) for side in out])
 
 def surface_points(tris, steps=12):
     """Points spread over every triangle, for finding the nearest surface."""
