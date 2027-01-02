@@ -312,9 +312,17 @@ func _instruments(id: String) -> void:
 	await _frames(60)
 	box.shift_up()
 	_check("%s: up from neutral" % id, box.gear_label() == ("D" if box.gear_count() == 1 else "1"))
+	# Come to a stop first: BRAKE only selects reverse when pressed at a standstill.
+	Input.action_press("brake")
+	for i in 900:
+		await physics_frame
+		if v.get_speed_kmh() < 1.0:
+			break
+	Input.action_release("brake")
+	await _frames(60)
 	Input.action_press("brake")
 	await _frames(90)
-	_check("%s: shows R when reversing" % id, box.gear_label() == "R")
+	_check("%s: shows R when reversing" % id, box.gear_label() == "R", "%s at %.1f km/h" % [box.gear_label(), v.get_speed_kmh()])
 	Input.action_release("brake")
 	v.set_first_person(false)
 	_check("%s: the panel is off outside the cockpit" % id, not panel.visible)

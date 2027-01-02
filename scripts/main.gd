@@ -13,6 +13,7 @@ var vehicles: Array = []      # the sedan, the motorcycle, and the chosen model
 var vehicle_ids: Array = []   # catalogue id of each
 var turn_signal := 0          # -1 left, 1 right
 var lights_choice := -1       # the driver's headlight switch; -1 = by daylight
+var _blink := 0.0             # seconds into the flasher's cycle
 var _turned := false          # steered the signalled way: cancel on the way back
 var active := 0
 var quality := 0
@@ -354,7 +355,7 @@ func _process(delta: float) -> void:
 	_offer_services(v)
 	hud.speedometer.follow(v.get_speed_kmh(), delta)    # every frame, for smooth figures
 	hud.speedometer.set_fuel(v.tank.level)
-	_update_instruments()
+	_update_instruments(delta)
 	if not hud.shows_gear(v.gearbox):
 		hud.update_gear(v.gearbox)    # a shift is shown at once
 	_hud_wait -= delta
@@ -444,7 +445,7 @@ func headlights_wanted() -> bool:
 
 ## What the warning lamps show, all read from the vehicle itself.
 func lamp_state(v: Node3D) -> Dictionary:
-	var lit := turn_signal != 0 and Time.get_ticks_msec() % 700 < 400
+	var lit := turn_signal != 0 and _blink < 0.4
 	return {"low": v.tank.level <= FuelTank.LOW, "lights": v.headlights_on(),
 		"left": lit and turn_signal < 0, "right": lit and turn_signal > 0,
 		"handbrake": v.handbrake_on, "damage": v.damage.amount >= 0.25}
@@ -452,11 +453,13 @@ func lamp_state(v: Node3D) -> Dictionary:
 
 func _signal(way: int) -> void:
 	turn_signal = 0 if turn_signal == way else way
+	_blink = 0.0          # lights at once
 	_turned = false
 
 
 ## Feeds the lamps and, from the driver's seat, the instruments.
-func _update_instruments() -> void:
+func _update_instruments(delta: float) -> void:
+	_blink = fmod(_blink + delta, 0.7)
 	var v = vehicles[active]
 	var steer := Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
 	if turn_signal != 0 and steer * turn_signal > 0.5:
