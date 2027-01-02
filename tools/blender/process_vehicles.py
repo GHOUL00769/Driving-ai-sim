@@ -518,6 +518,17 @@ def build_first_person(fp, path):
             if not ok:
                 break
             hits.append((obj.name, tuple(round(v, 2) for v in point), "front" if normal.dot(d) < 0 else "back"))
+            if obj.name == "FP_Body":
+                me = obj.data
+                face = me.polygons[_i]
+                uv = sum((Vector(me.uv_layers.active.data[l].uv) for l in face.loop_indices), Vector((0, 0))) / 3
+                mat = me.materials[face.material_index]
+                img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image)
+                w, h = img.size
+                k = (int(uv.y % 1 * (h - 1)) * w + int(uv.x % 1 * (w - 1))) * 4
+                bsdf = mat.node_tree.nodes["Principled BSDF"]
+                print("DBG hit", mat.name, tuple(round(v, 3) for v in uv), [round(v, 2) for v in img.pixels[k:k + 3]], img.filepath, img.packed_file is not None,
+                      [(l.from_node.type, l.to_socket.name) for l in mat.node_tree.links], list(bsdf.inputs["Base Color"].default_value))
             at = point + d * 0.003
         print("DBG ray", px, py, hits)
     new = [o for o in bpy.context.scene.objects if o not in before]
