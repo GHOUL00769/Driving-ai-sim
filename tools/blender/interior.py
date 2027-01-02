@@ -662,7 +662,7 @@ def first_person(tris, uvs, panes, dark, middle, style, extra=None):
     for tri in body[inner]:
         n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
         lining.append((tri - unit(n) * 0.004)[::-1])
-    return {"kept": kept, "dash": np.array([bary @ tris[i] for i, bary in under]).reshape(-1, 3, 3), "windows": windows, "lining": np.array(lining).reshape(-1, 3, 3), "parts": parts,
+    return {"kept": kept, "dash": np.array([bary @ tris[i] for i, bary in under]).reshape(-1, 3, 3), "windows": np.array(windows).reshape(-1, 3, 3), "lining": np.array(lining).reshape(-1, 3, 3), "parts": parts,
             "eye": eye, "radius": r, "problems": fit["problems"]}
 
 def two_wheeler(handlebar_tris):
