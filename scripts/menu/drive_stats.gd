@@ -3,7 +3,7 @@ extends Node
 ## Records distance, moving time and top speed of the vehicle being driven.
 ## The game scene flushes it just before every save.
 
-var game: Node              # the gameplay scene: has `vehicles` and `active`
+var game: Node              # the gameplay scene: has `vehicles`, `vehicle_ids`, `active`
 var _last := Vector3.ZERO
 var _last_index := -1
 var _distance := 0.0
@@ -33,7 +33,7 @@ func _physics_process(delta: float) -> void:
 
 func flush() -> void:
 	if _last_index >= 0 and _time > 0.0:
-		Profile.add_drive(VehicleCatalog.ids()[_last_index], _distance, _time, _top)
+		Profile.add_drive(game.vehicle_ids[_last_index], _distance, _time, _top)
 	_distance = 0.0
 	_time = 0.0
 	_top = 0.0

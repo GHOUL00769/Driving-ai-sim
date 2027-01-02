@@ -18,7 +18,7 @@ const CORRUPT := "user://save.corrupt"
 # Files written by versions before the central save.
 const OLD_SETTINGS := "user://settings.cfg"
 const OLD_STATS := "user://stats.cfg"
-const VEHICLE_IDS := ["sedan", "motorcycle"]
+const ORIGINALS := ["sedan", "motorcycle"]    # owned from the start
 
 static var _data: Dictionary = {}
 ## Where the loaded data came from: new, primary, temporary, backup or migrated.
@@ -35,8 +35,8 @@ static func data() -> Dictionary:
 ## Fields that later stages will use hold their starting values until then.
 static func defaults() -> Dictionary:
 	var vehicles := {}
-	for id in VEHICLE_IDS:
-		vehicles[id] = {"owned": true, "fuel": 1.0, "damage": 0.0, "mods": [], "settings": {},
+	for id in VehicleCatalog.ids():
+		vehicles[id] = {"owned": id in ORIGINALS, "fuel": 1.0, "damage": 0.0, "mods": [], "settings": {},
 			"distance": 0.0, "time": 0.0, "top": 0.0}
 	return {
 		"version": VERSION,
@@ -158,13 +158,13 @@ static func _sanitise(d: Dictionary) -> Dictionary:
 	# JSON numbers come back as decimals; the visited squares are whole.
 	d.player.trail = d.player.trail.filter(func(c: Variant) -> bool: return c is int or c is float) \
 		.map(func(c: Variant) -> int: return int(c))
-	for id in VEHICLE_IDS:
+	for id in VehicleCatalog.ids():
 		var v: Dictionary = d.vehicles[id]
 		v.fuel = clampf(v.fuel, 0.0, 1.0)
 		v.damage = clampf(v.damage, 0.0, 1.0)
 		for key in ["distance", "time", "top"]:
 			v[key] = maxf(v[key], 0.0)
-	if not (d.selected_vehicle in VEHICLE_IDS):
+	if not (d.selected_vehicle in VehicleCatalog.ids()):
 		d.selected_vehicle = "sedan"
 	d.settings.graphics = clampi(d.settings.graphics, 0, 2)
 	d.settings.master = clampf(d.settings.master, 0.0, 1.0)
@@ -183,11 +183,11 @@ static func _import_old() -> void:
 		_data.settings.master = float(cfg.get_value("audio", "master", 1.0))
 		_data.settings.sfx = float(cfg.get_value("audio", "sfx", 1.0))
 		_data.settings.sensitivity = float(cfg.get_value("menu", "sensitivity", 1.0))
-		var chosen := clampi(int(cfg.get_value("menu", "vehicle", 0)), 0, VEHICLE_IDS.size() - 1)
-		_data.selected_vehicle = VEHICLE_IDS[chosen]
+		var chosen := clampi(int(cfg.get_value("menu", "vehicle", 0)), 0, ORIGINALS.size() - 1)
+		_data.selected_vehicle = ORIGINALS[chosen]
 	var stats := ConfigFile.new()
 	if stats.load(OLD_STATS) == OK:
-		for id in VEHICLE_IDS:
+		for id in ORIGINALS:
 			for key in ["distance", "time", "top"]:
 				_data.vehicles[id][key] = float(stats.get_value(id, key, 0.0))
 	_data = _sanitise(_data)

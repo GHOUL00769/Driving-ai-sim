@@ -9,7 +9,8 @@ var weather: WeatherSystem
 var day_night: DayNightCycle
 var camera: CameraRig
 var hud: HUD
-var vehicles: Array = []
+var vehicles: Array = []      # the sedan, the motorcycle, and the chosen model
+var vehicle_ids: Array = []   # catalogue id of each
 var active := 0
 var quality := 0
 var stats: DriveStats
@@ -54,11 +55,17 @@ func _ready() -> void:
 	bike.position = Vector3(2.5, 0.1, 108.0)
 	add_child(bike)
 	vehicles.append(bike)
+	vehicle_ids = ["sedan", "motorcycle"]
+
+	# Only the model chosen in the garage is loaded, to spare the phone's memory.
+	var wanted: String = VehicleCatalog.ids()[Profile.selected_vehicle()]
+	if not wanted in vehicle_ids:
+		_add_pack_vehicle(wanted)
 
 	for i in vehicles.size():
-		vehicles[i].damage.amount = SaveGame.data().vehicles[VehicleCatalog.ids()[i]].damage
+		vehicles[i].damage.amount = SaveGame.data().vehicles[vehicle_ids[i]].damage
 		vehicles[i].damage.hit.connect(_on_damage)
-		vehicles[i].tank.level = SaveGame.data().vehicles[VehicleCatalog.ids()[i]].fuel
+		vehicles[i].tank.level = SaveGame.data().vehicles[vehicle_ids[i]].fuel
 		vehicles[i].tank.ran_out.connect(func() -> void: save_progress.call_deferred())
 
 	camera = CameraRig.new()
@@ -89,9 +96,11 @@ func _ready() -> void:
 	service.repair_confirmed.connect(_repair)
 	service.closed.connect(func() -> void: hud.blocked = false)
 
-	# Start in the vehicle chosen in the garage; the other stays parked.
-	var chosen := Profile.selected_vehicle()
-	_park(vehicles[1 - chosen])
+	# Start in the vehicle chosen in the garage; the others stay parked.
+	var chosen: int = vehicle_ids.find(wanted)
+	for i in vehicles.size():
+		if i != chosen:
+			_park(vehicles[i])
 	camera.first_person = SaveGame.data().settings.first_person
 	_activate(chosen)
 	if saved.has_position:
@@ -118,12 +127,33 @@ func _notification(what: int) -> void:
 			save_progress()
 
 
-## Tells the motorcycle whether its tyres are on a road or on open ground.
-func _read_bike_surface() -> void:
-	var bike: Motorcycle = vehicles[1]
-	var road := world.data.road_info(bike.global_position.x, bike.global_position.z)
-	bike.on_road = road.dist <= road.half + 2.0
-	bike.surface_grip = weather.grip()
+func _add_pack_vehicle(id: String) -> void:
+	var info := VehicleCatalog.info(VehicleCatalog.ids().find(id))
+	var v: Node3D
+	if VehicleCatalog.is_bike(id):
+		var bike := Motorcycle.new()
+		bike.pack = PackModel.new(id)
+		bike.display_name = info.name
+		bike.position = Vector3(2.5, 0.1, 116.0)
+		v = bike
+	else:
+		var car := Car.new()
+		car.pack = PackModel.new(id)
+		car.display_name = info.name
+		car.position = Vector3(2.5, 0.9, 124.0)
+		v = car
+	add_child(v)
+	vehicles.append(v)
+	vehicle_ids.append(id)
+
+
+## Tells the vehicles about the road: grip, and for bikes, road or open ground.
+func _read_surfaces() -> void:
+	for v in vehicles:
+		v.surface_grip = weather.grip()
+		if v is Motorcycle:
+			var road := world.data.road_info(v.global_position.x, v.global_position.z)
+			v.on_road = road.dist <= road.half + 2.0
 
 
 ## Puts the current drive into the save and writes it. Purchases, refuelling,
@@ -135,13 +165,13 @@ func save_progress() -> void:
 	stats.flush()
 	var d := SaveGame.data()
 	var v: Node3D = vehicles[active]
-	var id: String = VehicleCatalog.ids()[active]
+	var id: String = vehicle_ids[active]
 	var at := v.global_position
 	var turn := v.global_basis.get_rotation_quaternion()
 	d.selected_vehicle = id
 	for i in vehicles.size():
-		d.vehicles[VehicleCatalog.ids()[i]].damage = vehicles[i].damage.amount
-		d.vehicles[VehicleCatalog.ids()[i]].fuel = vehicles[i].tank.level
+		d.vehicles[vehicle_ids[i]].damage = vehicles[i].damage.amount
+		d.vehicles[vehicle_ids[i]].fuel = vehicles[i].tank.level
 	d.settings.first_person = camera.first_person
 	d.world.hour = day_night.hour
 	d.world.weather = weather.kind
@@ -292,7 +322,7 @@ func _place_saved(v: Node3D) -> void:
 		turn = Quaternion(float(r[0]), float(r[1]), float(r[2]), float(r[3]))
 	turn = turn.normalized() if turn.length_squared() > 0.01 else Quaternion.IDENTITY
 	var basis := Basis(turn)
-	var same: bool = d.vehicle == VehicleCatalog.ids()[active]
+	var same: bool = d.vehicle == vehicle_ids[active]
 	# A vehicle saved on its side, or a different one picked in the garage,
 	# is stood upright on the ground facing the same way.
 	if not same or basis.y.y < 0.5:
@@ -334,8 +364,7 @@ func _process(delta: float) -> void:
 	if v.global_position.y < ground - (3.0 if v is Car else 1.5):
 		v.global_position.y = ground + 1.0
 		v.damage.reset()
-	vehicles[0].surface_grip = weather.grip()
-	_read_bike_surface()
+	_read_surfaces()
 	# Morning mist over the forest and lake; thicker fog there on foggy days.
 	var area := world.data.region(v.global_position.x, v.global_position.z)
 	var damp := area == "Forest" or area == "Lake"
@@ -460,6 +489,7 @@ func _activate(index: int) -> void:
 	camera.fp_anchor = v.fp_marker
 	camera.tp_anchor = v.tp_marker
 	camera.look_node = v
+	camera.near = 0.08 if v.pack != null else 0.2    # cockpits sit close to the eye
 	world.focus = v
 	camera.snap()
 	_refresh_lights()

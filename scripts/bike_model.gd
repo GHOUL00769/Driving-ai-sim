@@ -46,6 +46,11 @@ func _ready() -> void:
 	l.box(Vector3(0, 0.80, 0.78), Vector3(0.10, 0.06, 0.03), Color(0.9, 0.05, 0.04))
 	l.add_to(self, MeshKit.material(0.4, 0.0, true))
 
+	_rider = rider(self, matte)
+
+
+## The rider, seated for this model's handlebars; other bikes borrow it.
+static func rider(parent: Node3D, material: Material) -> MeshInstance3D:
 	var r := MeshKit.new()
 	var jacket := Color(0.16, 0.17, 0.20)
 	var jeans := Color(0.13, 0.18, 0.30)
@@ -58,7 +63,7 @@ func _ready() -> void:
 		r.tube(Vector3(s * 0.12, 0.88, 0.20), Vector3(s * 0.21, 0.80, -0.20), 0.085, 0.07, 6, jeans)
 		r.tube(Vector3(s * 0.21, 0.80, -0.20), Vector3(s * 0.20, 0.38, -0.08), 0.065, 0.05, 6, jeans)
 		r.box(Vector3(s * 0.20, 0.34, -0.12), Vector3(0.10, 0.08, 0.22), DARK)                 # boots
-	_rider = r.add_to(self, matte)
+	return r.add_to(parent, material)
 
 
 func set_first_person(on: bool) -> void:

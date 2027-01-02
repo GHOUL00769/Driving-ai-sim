@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       GODOT_VERSION: "4.3"
       GODOT_RELEASE: "4.3-stable"
@@ -187,6 +187,13 @@ jobs:
           timeout 300 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/bike_test.gd 2>&1 | tee /tmp/bike.log
           grep -q "RESULT failures=0" /tmp/bike.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/bike.log
 
+      - name: Vehicle fleet tests (every model drives, cockpit, save, real game)
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          timeout 700 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/fleet_test.gd 2>&1 | tee /tmp/fleet.log
+          grep -q "RESULT failures=0" /tmp/fleet.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/fleet.log
+
       - name: Main menu tests
         timeout-minutes: 6
         run: |
@@ -231,7 +238,7 @@ jobs:
             --resolution 1520x720 --script res://tests/bench.gd
 
       - name: Screenshots (software rendering)
-        timeout-minutes: 5
+        timeout-minutes: 10
         continue-on-error: true
         run: |
           command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
@@ -241,6 +248,9 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
             --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
             --resolution 1520x720 --script res://tests/menu_shots.gd
+          timeout 250 xvfb-run -a -s "-screen 0 640x360x24" "$HOME/godot/godot" --path . \
+            --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
+            --resolution 640x360 --script res://tests/fleet_shots.gd
           timeout 150 xvfb-run -a -s "-screen 0 1520x720x24" "$HOME/godot/godot" --path . \
             --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 30 \
             --resolution 1520x720 --script res://tests/hud_shots.gd

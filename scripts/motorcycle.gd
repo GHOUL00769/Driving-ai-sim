@@ -20,6 +20,11 @@ const HOLD_GRAVITY := 1.6       # the rider's feet hold it up to about 9 degrees
 const HALF_WHEELBASE := 0.7
 
 var display_name := "Motorcycle"
+var pack: PackModel         # set before adding to the tree; null = the original
+var _half_base := HALF_WHEELBASE
+var _rider: MeshInstance3D
+var _bar := 0.0
+var _spin := 0.0
 var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
@@ -83,6 +88,9 @@ func _ready() -> void:
 	fp_marker = Marker3D.new()
 	fp_marker.position = Vector3(0.0, 1.42, 0.14)
 	fp_marker.rotation.x = -0.14   # look down enough to see the handlebars
+	if pack != null:
+		fp_marker.position = pack.eye
+		fp_marker.rotation.x = -atan(0.17)
 	add_child(fp_marker)
 	tp_marker = Marker3D.new()
 	tp_marker.position = Vector3(0.0, 1.9, 3.0)
@@ -161,8 +169,15 @@ func _physics_process(delta: float) -> void:
 	if _controlled:
 		tank.burn(delta, gearbox.rpm / gearbox.config.redline_rpm, _drive_accel * absf(_fwd_speed), damage.amount)
 	engine_sound.rpm = gearbox.rev_fraction()
-	for wheel in _model.wheels:
-		wheel.rotate_x(-_fwd_speed / 0.33 * delta)
+	if pack == null:
+		for wheel in _model.wheels:
+			wheel.rotate_x(-_fwd_speed / 0.33 * delta)
+	else:
+		_bar = lerpf(_bar, steer_in * 0.3, clampf(delta * 6.0, 0.0, 1.0))
+		pack.steer(0.0 if pack.handlebar == null else _bar)
+		_spin = fposmod(_spin - _fwd_speed / 0.3 * delta, TAU)
+		for w in pack.wheels:
+			pack.roll(w, _spin, _bar if w.pos.z < 0.0 else 0.0)
 	engine_sound.enabled = _controlled and not tank.is_empty()
 
 
@@ -181,7 +196,7 @@ func _feel_impacts(before: Vector3, was_airborne: bool) -> void:
 func _read_ground(forward: Vector3) -> void:
 	var space := get_world_3d().direct_space_state
 	var hits := []
-	for offset in [HALF_WHEELBASE, -HALF_WHEELBASE]:
+	for offset in [_half_base, -_half_base]:
 		var at: Vector3 = global_position + forward * offset
 		var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.0, at + Vector3.DOWN * 1.6)
 		query.exclude = [get_rid()]
@@ -194,7 +209,7 @@ func _read_ground(forward: Vector3) -> void:
 		if y != null and global_position.y - y < 0.45:
 			grounded = true
 	if hits[0] != null and hits[1] != null:
-		slope = clampf(atan2(hits[0] - hits[1], HALF_WHEELBASE * 2.0), -1.0, 1.0)
+		slope = clampf(atan2(hits[0] - hits[1], _half_base * 2.0), -1.0, 1.0)
 	elif is_on_floor():
 		var n := get_floor_normal()
 		slope = clampf(atan2(-n.dot(forward), n.y), -1.0, 1.0)
@@ -275,12 +290,26 @@ func get_speed_kmh() -> float:
 
 
 func set_first_person(on: bool) -> void:
-	_model.set_first_person(on)
+	if pack == null:
+		_model.set_first_person(on)
+		return
+	pack.set_first_person(on)
+	_rider.visible = not on
 
 
 func _build_visuals() -> void:
-	_model = BikeModel.new()
-	_lean.add_child(_model)
+	if pack == null:
+		_model = BikeModel.new()
+		_lean.add_child(_model)
+	else:
+		_lean.add_child(pack)
+		var reach := 0.0
+		for w in pack.wheels:
+			reach = maxf(reach, absf(w.pos.z))
+		_half_base = reach
+		# The same rider, moved so that the hands meet these handlebars.
+		_rider = BikeModel.rider(_lean, MeshKit.material(0.8))
+		_rider.position = Vector3(0.0, pack.display.y - 0.05 - 1.02, pack.display.z - 0.08 + 0.40)
 	var shadow := MeshKit.blob_shadow(Vector2(1.1, 2.4))
 	shadow.position.y = 0.03
 	add_child(shadow)

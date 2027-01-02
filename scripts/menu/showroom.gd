@@ -67,8 +67,13 @@ func show_vehicle(next: int) -> void:
 	_mirror = VehicleCatalog.build_model(next)
 	turntable.add_child(_model)
 	_mirror_table.add_child(_mirror)
-	_distance = 8.4 if next == 0 else 5.0
-	_height = 0.6 if next == 0 else 0.72
+	if next < 2:
+		_distance = 8.4 if next == 0 else 5.0
+		_height = 0.6 if next == 0 else 0.72
+	else:
+		var size: Vector3 = _model.get_meta("size")
+		_distance = clampf(maxf(size.z, size.y * 1.6) * 1.7 + 1.6, 5.0, 12.5)
+		_height = clampf(size.y * 0.45, 0.6, 1.6)
 	if first:
 		return
 	_swap_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

@@ -267,7 +267,7 @@ func _build_garage() -> void:
 	values.fuel = MenuStyle.label("", 22, MenuStyle.TEXT, 0, 0.6)
 	fuel.add_child(values.fuel)
 	column.add_child(fuel)
-	var note := MenuStyle.label("Measured with the game's physics on flat, dry ground.\nBars compare your two vehicles.", 14, MenuStyle.DIM)
+	var note := MenuStyle.label("Measured with the game's physics on flat, dry ground.\nBars compare all the vehicles.", 14, MenuStyle.DIM)
 	column.add_child(note)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -387,16 +387,16 @@ func _build_about() -> void:
 # ---------------------------------------------------------------- live data
 
 func _refresh_header() -> void:
-	var chosen: String = VehicleCatalog.VEHICLES[Profile.selected_vehicle()].name
+	var chosen: String = VehicleCatalog.info(Profile.selected_vehicle()).name
 	values.header.text = "SELECTED VEHICLE:  %s" % chosen.to_upper()
 
 
 func _refresh_vehicle() -> void:
-	var v: Dictionary = VehicleCatalog.VEHICLES[_garage_index]
+	var v := VehicleCatalog.info(_garage_index)
 	values.vehicle_name.text = v.name.to_upper()
 	values.vehicle_type.text = v.type
 	values.condition.text = "%d%%" % roundi((1.0 - SaveGame.data().vehicles[v.id].damage) * 100.0)
-	var tank := FuelTank.new(FuelTank.SEDAN if v.id == "sedan" else FuelTank.MOTORCYCLE)
+	var tank := FuelTank.new(FuelTank.MOTORCYCLE if VehicleCatalog.is_bike(v.id) else FuelTank.SEDAN)
 	tank.level = SaveGame.data().vehicles[v.id].fuel
 	values.fuel.text = "%d%% of %d L" % [ceili(tank.level * 100.0), roundi(tank.config.litres)]
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -426,10 +426,12 @@ func _refresh_statistics() -> void:
 	_stat(rows, "Total distance driven", _km(distance))
 	_stat(rows, "Total driving time", _clock(time))
 	_stat(rows, "Average moving speed", "%.0f km/h" % (distance / time * 3.6) if time > 0.0 else "—")
-	_stat(rows, "Vehicles available", "%d of %d (nothing to unlock)" % [VehicleCatalog.count(), VehicleCatalog.count()])
+	_stat(rows, "Vehicles available", "%d of %d" % [VehicleCatalog.count(), VehicleCatalog.count()])
 	for i in VehicleCatalog.count():
-		var v: Dictionary = VehicleCatalog.VEHICLES[i]
+		var v := VehicleCatalog.info(i)
 		var s: Dictionary = stats[v.id]
+		if i >= 2 and s.time <= 0.0:
+			continue    # only the models that have been driven
 		rows.add_child(HSeparator.new())
 		rows.add_child(MenuStyle.label(v.name.to_upper(), 18, MenuStyle.BLUE, 3, 0.5))
 		if s.time <= 0.0:

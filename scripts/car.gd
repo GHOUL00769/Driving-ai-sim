@@ -15,8 +15,15 @@ const WHEELBASE := 2.7
 const MAX_CORNERING := 14.0     # m/s2; limits the steering angle at speed
 const GRIP_NORMAL := 10.5
 const GRIP_HANDBRAKE := 2.5
+const GROUND := -0.69          # road level below the body's origin
 
 var display_name := "Sedan"
+var pack: PackModel          # set before adding to the tree; null = the sedan
+var _wheelbase := WHEELBASE
+var _middle := 0.0           # z halfway between the axles
+var _front := -2.25          # z of the nose, for the lights
+var _lamp_x := 0.6
+var _loose: Array = []       # {wheel, steers, spin}: visual wheels without physics
 var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
@@ -56,9 +63,12 @@ func _ready() -> void:
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, -0.35, 0.0)
-	_build_body()
-	_build_wheels()
+	if pack != null:
+		_build_pack()
+	else:
+		_build_body()
+		_build_wheels()
+	center_of_mass = Vector3(0.0, -0.35, _middle)
 	_build_lights_and_markers()
 
 	engine_sound = EngineSound.new()
@@ -154,13 +164,19 @@ func _physics_process(delta: float) -> void:
 			wheel.brake = HANDBRAKE_FORCE * hand
 
 	var steer_limit := minf(MAX_STEER / (1.0 + speed * 0.05),
-		atan(WHEELBASE * MAX_CORNERING / maxf(speed * speed, 1.0)))
+		atan(_wheelbase * MAX_CORNERING / maxf(speed * speed, 1.0)))
 	steer_limit *= VehicleDamage.steering(damage.amount)
 	steering = lerpf(steering, steer_in * steer_limit, clampf(delta * 8.0, 0.0, 1.0))
 
 	engine_sound.rpm = gearbox.rev_fraction()
-	_model.steering_wheel.rotation.z = steering * 5.0
-	_model.needle.rotation.z = lerpf(2.2, -2.2, clampf(speed / gearbox.top_speed(), 0.0, 1.0))
+	if pack == null:
+		_model.steering_wheel.rotation.z = steering * 5.0
+		_model.needle.rotation.z = lerpf(2.2, -2.2, clampf(speed / gearbox.top_speed(), 0.0, 1.0))
+	else:
+		pack.steer(steering)
+		for entry in _loose:
+			entry.spin = fposmod(entry.spin - forward_speed / entry.wheel.radius * delta, TAU)
+			pack.roll(entry.wheel, entry.spin, steering if entry.steers else 0.0)
 	engine_sound.enabled = _controlled and not tank.is_empty()
 
 
@@ -179,7 +195,7 @@ func set_headlights(on: bool) -> void:
 	for i in _headlights.size():
 		_headlights[i].visible = on and i < headlight_count
 		# A single light sits in the middle and covers both lamps.
-		_headlights[i].position.x = 0.0 if headlight_count == 1 else (-0.6 if i == 0 else 0.6)
+		_headlights[i].position.x = 0.0 if headlight_count == 1 else (-_lamp_x if i == 0 else _lamp_x)
 
 
 func set_headlight_count(count: int) -> void:
@@ -192,7 +208,61 @@ func get_speed_kmh() -> float:
 
 
 func set_first_person(on: bool) -> void:
-	_model.set_first_person(on)
+	if pack != null:
+		pack.set_first_person(on)
+	else:
+		_model.set_first_person(on)
+
+
+## A processed model: boxes, axles and visual wheels taken from its own shape.
+## It keeps the sedan's engine, gearbox, brakes, suspension and grip.
+func _build_pack() -> void:
+	pack.position.y = GROUND
+	add_child(pack)
+	var size := pack.box.size
+	var centre := pack.box.get_center()
+	var width := clampf(size.x * 0.88, 0.9, 2.4)
+	var top := pack.box.end.y + GROUND
+	_add_box(Vector3(0.0, 0.45, centre.z), Vector3(width, 0.6, size.z * 0.94))
+	if top > 0.85:
+		_add_box(Vector3(0.0, (0.75 + top) * 0.5, centre.z), Vector3(width * 0.9, top - 0.75, size.z * 0.7))
+	_front = pack.box.position.z
+	_lamp_x = width * 0.33
+	var shadow := MeshKit.blob_shadow(Vector2(size.x + 0.6, size.z + 0.8))
+	shadow.position = Vector3(0.0, GROUND + 0.03, centre.z)
+	add_child(shadow)
+
+	var front_z := INF
+	var rear_z := -INF
+	for w in pack.wheels:
+		front_z = minf(front_z, w.pos.z)
+		rear_z = maxf(rear_z, w.pos.z)
+	_wheelbase = rear_z - front_z
+	_middle = (front_z + rear_z) * 0.5
+	var carried := []
+	for axle in [[front_z, true], [rear_z, false]]:
+		var here: Array = pack.wheels.filter(func(w: Dictionary) -> bool: return absf(w.pos.z - axle[0]) < 0.2)
+		var radius := 0.0
+		for w in here:
+			radius = maxf(radius, w.radius)
+		for side in [-1.0, 1.0]:
+			# The outermost wheel on this side is the one the physics carries.
+			var found = null
+			for w in here:
+				if w.pos.x * side > 0.05 and (found == null or w.pos.x * side > found.pos.x * side):
+					found = w
+			var x: float = found.pos.x if found != null else side * 0.3
+			var spot := Vector3(x, GROUND + radius + 0.10, axle[0])
+			var node := _physics_wheel(spot, radius, axle[1], not axle[1])
+			if found != null:
+				var mesh: Node3D = found.node
+				mesh.get_parent().remove_child(mesh)
+				mesh.transform = Transform3D(found.rest.basis, Vector3.ZERO)
+				node.add_child(mesh)
+				carried.append(mesh)
+	for w in pack.wheels:
+		if not carried.has(w.node):
+			_loose.append({"wheel": w, "steers": absf(w.pos.z - front_z) < 0.2, "spin": 0.0})
 
 
 ## Collision boxes drive the physics; the model is visual only.
@@ -227,9 +297,9 @@ func _build_wheels() -> void:
 
 
 func _build_lights_and_markers() -> void:
-	for x in [-0.6, 0.6]:
+	for x in [-_lamp_x, _lamp_x]:
 		var light := SpotLight3D.new()
-		light.position = Vector3(x, -0.1, -2.25)
+		light.position = Vector3(x, -0.1, _front - 0.07)
 		light.rotation.x = -0.1
 		light.spot_range = 70.0
 		light.spot_angle = 28.0
@@ -240,7 +310,7 @@ func _build_lights_and_markers() -> void:
 		_headlights.append(light)
 
 	_beam = MeshKit.headlight_beam(Vector2(9.0, 20.0))
-	_beam.position = Vector3(0.0, -0.56, -12.0)
+	_beam.position = Vector3(0.0, -0.56, _front - 9.8)
 	add_child(_beam)
 
 	fp_marker = Marker3D.new()
@@ -249,6 +319,11 @@ func _build_lights_and_markers() -> void:
 	tp_marker = Marker3D.new()
 	tp_marker.position = Vector3(0.0, 1.35, 5.0)
 	add_child(tp_marker)
+	if pack != null:
+		fp_marker.position = pack.eye + Vector3(0.0, GROUND, 0.0)
+		fp_marker.rotation.x = -atan(0.17)    # as the cockpits were fitted
+		tp_marker.position = Vector3(0.0, maxf(1.35, pack.box.end.y + GROUND + 0.9),
+			maxf(5.0, pack.box.size.z * 0.9 + 2.0))
 
 
 func _add_box(pos: Vector3, size: Vector3) -> void:
@@ -261,9 +336,15 @@ func _add_box(pos: Vector3, size: Vector3) -> void:
 
 
 func _add_wheel(pos: Vector3, steer: bool, drive: bool, mesh: Mesh) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	_physics_wheel(pos, 0.34, steer, drive).add_child(mi)
+
+
+func _physics_wheel(pos: Vector3, radius: float, steer: bool, drive: bool) -> VehicleWheel3D:
 	var w := VehicleWheel3D.new()
 	w.position = pos
-	w.wheel_radius = 0.34
+	w.wheel_radius = radius
 	w.wheel_rest_length = 0.15
 	w.suspension_travel = 0.3
 	w.suspension_stiffness = 50.0
@@ -275,10 +356,6 @@ func _add_wheel(pos: Vector3, steer: bool, drive: bool, mesh: Mesh) -> void:
 	w.use_as_steering = steer
 	w.use_as_traction = drive
 	add_child(w)
-
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	w.add_child(mi)
-
 	if drive:
 		_rear_wheels.append(w)
+	return w
