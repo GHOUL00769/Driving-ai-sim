@@ -35,6 +35,8 @@ func _run() -> void:
 		holder.free()
 		if failures == before:
 			print("PASS [fleet] %s" % VehicleCatalog.info(i).id)
+	_textures("pickup_blue")
+	_textures("sedan_classic")
 	_floor.free()
 	for a in ACTIONS:
 		InputMap.erase_action(a)
@@ -187,6 +189,7 @@ func _vehicle(index: int) -> void:
 
 	var figures := [snappedf(top, 0.01), snappedf(accel, 0.01), snappedf(brake, 0.01), snappedf(circle, 0.01)]
 	print("METRIC \"%s\": [%.2f, %.2f, %.2f, %.2f]," % [id, figures[0], figures[1], figures[2], figures[3]])
+	_check("%s has measured garage figures" % id, FleetFigures.FIGURES.has(id))
 	if FleetFigures.FIGURES.has(id):
 		var shown: Array = FleetFigures.FIGURES[id]
 		for k in 4:
@@ -212,6 +215,23 @@ func _steering_pose(pack: PackModel) -> Basis:
 		pack.set_first_person(false)
 		return _steering_pose(pack) if not pack._steering.is_empty() else Basis.IDENTITY
 	return pack._steering[0][0].basis if not pack._steering.is_empty() else Basis.IDENTITY
+
+
+## The shared textures reached the materials, with mipmaps.
+func _textures(id: String) -> void:
+	var model := PackModel.new(id)
+	var found := 0
+	var flat := 0
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var material := mi.mesh.surface_get_material(s) as BaseMaterial3D
+			if material != null and material.albedo_texture != null:
+				found += 1
+				var image: Image = material.albedo_texture.get_image()
+				if image != null and not image.has_mipmaps():
+					flat += 1
+	_check("%s is textured" % id, found > 0 and flat == 0, "%d textured, %d without mipmaps" % [found, flat])
+	model.free()
 
 
 ## Chosen in the garage, driven in the real game, saved, and reopened.
