@@ -4,6 +4,7 @@ extends Node3D
 ## the wheels and steering parts, turns them, and swaps in the first-person
 ## file that vehicles with painted windows have.
 
+const NEARER := 0.82        # how far from eye to pod the panel sits
 const STEER_TURNS := 5.0    # steering wheel angle per radian at the road wheels
 
 var id := ""
@@ -82,8 +83,9 @@ func _scan(node: Node, parent: Transform3D, in_wheel: bool) -> void:
 			wheels.append({"node": node, "pos": here.origin, "rest": (node as Node3D).transform,
 				"radius": maxf(size.y, size.z) * 0.5})
 			wheel = true
-		elif "steeringwheel" in lower or "steering_wheel" in lower:
-			_steering.append([node, (node as Node3D).basis])
+		elif _is_steering_wheel(node):
+			if not node.get_parent() is VehicleWheel3D:
+				_steering.append([node, (node as Node3D).basis])
 		elif steering and not "column" in lower and handlebar == null and node is MeshInstance3D:
 			handlebar = node
 			_bar_rest = (node as Node3D).transform
@@ -127,10 +129,13 @@ func build_cluster(kind: String, top_kmh: float) -> GaugeCluster:
 	var seat: Vector3 = parent.global_transform.affine_inverse() * (global_transform * eye)
 	var centre := bounds.get_center()
 	var width := maxf(bounds.size.x * 1.12, centre.distance_to(seat) * GaugeCluster.MIN_SPREAD)
-	var cluster := GaugeCluster.new(kind, top_kmh, width)
+	# Drawn a little nearer than the pod, and that much smaller, so it looks the
+	# same from the seat but no part of the dashboard can cut into it.
+	var cluster := GaugeCluster.new(kind, top_kmh, width * NEARER)
 	parent.add_child(cluster)
 	# Just proud of the old pod's face, on the side the driver sits.
-	cluster.face_toward(centre + (seat - centre).normalized() * bounds.size.x * 0.11, seat)
+	var spot := centre + (seat - centre).normalized() * bounds.size.x * 0.11
+	cluster.face_toward(seat.lerp(spot, NEARER), seat)
 	if not _steering.is_empty():
 		GaugeCluster.clear_wheel(steering_wheels(), find_children("*Steering_Column*", "Node3D", true, false),
 			self, eye, cluster)
@@ -158,9 +163,15 @@ func set_first_person(on: bool) -> void:
 		node.visible = not on
 
 
-func _collect_steering(node: Node) -> void:
+## Godot's importer reads a "_wheel" ending as a hint: "x_steering_wheel" arrives
+## as a VehicleWheel3D called "x_steering", with the mesh as its child.
+static func _is_steering_wheel(node: Node) -> bool:
 	var lower := String(node.name).to_lower()
-	if node is Node3D and ("steeringwheel" in lower or "steering_wheel" in lower):
+	return "steeringwheel" in lower or "steering_wheel" in lower or lower.ends_with("_steering")
+
+
+func _collect_steering(node: Node) -> void:
+	if node is Node3D and _is_steering_wheel(node) and not node.get_parent() is VehicleWheel3D:
 		_steering.append([node, (node as Node3D).basis])
 	for child in node.get_children():
 		_collect_steering(child)

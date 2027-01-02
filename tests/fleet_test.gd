@@ -271,6 +271,11 @@ func _instruments(id: String) -> void:
 		"%.0f degrees off, %.2f m" % [rad_to_deg(off), to_eye.length()])
 	_check("%s: the panel faces the driver" % id, panel.global_basis.z.dot(to_eye.normalized()) > 0.9)
 	if v is Car:
+		if v.pack.handlebar == null:
+			_check("%s has a steering wheel that turns" % id, not v.pack.steering_wheels().is_empty())
+		else:
+			_check("%s: only the three-wheeler uses handlebars" % id, id == "tuk-tuk",
+				String(v.pack.handlebar.name))
 		var hidden := GaugeCluster.wheel_excess(v.pack.steering_wheels(), v.pack, v.pack.eye, panel)
 		_check("%s: the steering wheel does not cover the panel" % id, hidden < 0.01,
 			"%.3f m of rim in the way" % hidden)
