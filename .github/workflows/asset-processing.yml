@@ -14,7 +14,7 @@ on:
     branches: ['assets-*']
 
 permissions:
-  contents: read
+  contents: write    # only to publish the finished models to their own branch
 
 jobs:
   process:
@@ -144,3 +144,20 @@ jobs:
           path: assets_processed/vehicles/Vehicle_Overhaul
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Publish the game-ready models to the vehicle-models branch
+        if: success() && !inputs.only && steps.collect.outputs.selftest != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/publish"
+          python3 tools/publish_models.py assets_processed/vehicles/Vehicle_Overhaul reports/report.csv "$OUT/assets/vehicles"
+          du -sh "$OUT"
+          cd "$OUT"
+          git init -q -b vehicle-models
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Game-ready vehicle models from run $GITHUB_RUN_ID"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" vehicle-models
