@@ -11,6 +11,9 @@ var camera: CameraRig
 var hud: HUD
 var vehicles: Array = []      # the sedan, the motorcycle, and the chosen model
 var vehicle_ids: Array = []   # catalogue id of each
+var turn_signal := 0          # -1 left, 1 right
+var lights_choice := -1       # the driver's headlight switch; -1 = by daylight
+var _turned := false          # steered the signalled way: cancel on the way back
 var active := 0
 var quality := 0
 var stats: DriveStats
@@ -151,9 +154,8 @@ func _add_pack_vehicle(id: String) -> void:
 func _read_surfaces() -> void:
 	for v in vehicles:
 		v.surface_grip = weather.grip()
-		if v is Motorcycle:
-			var road := world.data.road_info(v.global_position.x, v.global_position.z)
-			v.on_road = road.dist <= road.half + 2.0
+		var road := world.data.road_info(v.global_position.x, v.global_position.z)
+		v.on_road = road.dist <= road.half + 2.0
 
 
 ## Puts the current drive into the save and writes it. Purchases, refuelling,
@@ -352,6 +354,7 @@ func _process(delta: float) -> void:
 	_offer_services(v)
 	hud.speedometer.follow(v.get_speed_kmh(), delta)    # every frame, for smooth figures
 	hud.speedometer.set_fuel(v.tank.level)
+	_update_instruments()
 	if not hud.shows_gear(v.gearbox):
 		hud.update_gear(v.gearbox)    # a shift is shown at once
 	_hud_wait -= delta
@@ -415,6 +418,13 @@ func _on_tap(action: String) -> void:
 		"transmission_toggle":
 			Profile.set_manual_gears(not Profile.manual_gears())
 			_apply_transmission()
+		"turn_left":
+			_signal(-1)
+		"turn_right":
+			_signal(1)
+		"lights":
+			lights_choice = 0 if headlights_wanted() else 1
+			_refresh_lights()
 		"gear_up":
 			if vehicles[active].gearbox.manual:
 				vehicles[active].gearbox.shift_up()
@@ -426,6 +436,38 @@ func _on_tap(action: String) -> void:
 		"switch_vehicle":
 			_switch_vehicle((active + 1) % vehicles.size())
 			save_progress()
+
+
+func headlights_wanted() -> bool:
+	return day_night.is_night if lights_choice < 0 else lights_choice == 1
+
+
+## What the warning lamps show, all read from the vehicle itself.
+func lamp_state(v: Node3D) -> Dictionary:
+	var lit := turn_signal != 0 and Time.get_ticks_msec() % 700 < 400
+	return {"low": v.tank.level <= FuelTank.LOW, "lights": v.headlights_on(),
+		"left": lit and turn_signal < 0, "right": lit and turn_signal > 0,
+		"handbrake": v.handbrake_on, "damage": v.damage.amount >= 0.25}
+
+
+func _signal(way: int) -> void:
+	turn_signal = 0 if turn_signal == way else way
+	_turned = false
+
+
+## Feeds the lamps and, from the driver's seat, the instruments.
+func _update_instruments() -> void:
+	var v = vehicles[active]
+	var steer := Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
+	if turn_signal != 0 and steer * turn_signal > 0.5:
+		_turned = true
+	elif _turned and absf(steer) < 0.1:
+		turn_signal = 0
+		_turned = false
+	var lit := lamp_state(v)
+	hud.show_lamps(lit.left, lit.right, lit.lights)
+	if camera.first_person and v.cluster != null:
+		v.cluster.show_state(hud.speedometer.shown, v.tank.level, v.gearbox.gear_label(), lit)
 
 
 func _apply_transmission() -> void:
@@ -451,6 +493,7 @@ func _apply_quality(level: int) -> void:
 
 
 func _on_night_changed(_is_night: bool) -> void:
+	lights_choice = -1
 	_refresh_lights()
 
 
@@ -483,6 +526,7 @@ func _park(v: Node3D) -> void:
 
 func _activate(index: int) -> void:
 	active = index
+	turn_signal = 0
 	var v = vehicles[active]
 	v.set_controlled(true)
 	v.set_first_person(camera.first_person)
@@ -497,7 +541,7 @@ func _activate(index: int) -> void:
 
 func _refresh_lights() -> void:
 	for i in vehicles.size():
-		vehicles[i].set_headlights(i == active and day_night.is_night)
+		vehicles[i].set_headlights(i == active and headlights_wanted())
 
 
 func _setup_input_map() -> void:
@@ -506,6 +550,9 @@ func _setup_input_map() -> void:
 	_bind("steer_left", [KEY_A, KEY_LEFT])
 	_bind("steer_right", [KEY_D, KEY_RIGHT])
 	_bind("handbrake", [KEY_SPACE])
+	_bind("turn_left", [KEY_Q])
+	_bind("turn_right", [KEY_E])
+	_bind("lights", [KEY_L])
 	_bind("camera_toggle", [KEY_C])
 	_bind("weather_cycle", [KEY_R])
 	_bind("time_skip", [KEY_T])

@@ -67,6 +67,7 @@ func reset() -> void:
 	_shifting = 0.0
 
 
+## Neutral is gear 0: the manual box reaches it below first, at a standstill.
 func shift_up() -> bool:
 	if reversing or gear >= gear_count():
 		return false
@@ -76,8 +77,13 @@ func shift_up() -> bool:
 
 ## Refused if the lower gear would over-rev the engine at this speed.
 func shift_down(speed: float) -> bool:
-	if reversing or gear <= 1:
+	if reversing or gear <= 0:
 		return false
+	if gear == 1:
+		if not manual or speed > 1.0:
+			return false
+		_change(0)
+		return true
 	if speed > redline_speed(gear - 1) * 1.02:
 		notice = "TOO FAST"
 		_notice_left = 1.2
@@ -96,7 +102,7 @@ func update(delta: float, speed: float, throttle: float, resistance: float) -> v
 		notice = ""
 	if not manual:
 		_auto_shift(speed, throttle, resistance)
-	var g := 1 if reversing else gear
+	var g := 1 if reversing else maxi(gear, 1)
 	var target := _engine_fraction(speed, g, throttle) * float(config.redline_rpm)
 	target = 0.0 if no_fuel else minf(target, config.redline_rpm * 1.02)
 	rpm = lerpf(rpm, target, clampf(delta * 10.0, 0.0, 1.0))
@@ -104,7 +110,7 @@ func update(delta: float, speed: float, throttle: float, resistance: float) -> v
 
 ## Forward acceleration (m/s2) the engine gives in the selected gear.
 func drive(speed: float, throttle: float, resistance: float) -> float:
-	if throttle <= 0.0 or _shifting > 0.0 or no_fuel:
+	if throttle <= 0.0 or _shifting > 0.0 or no_fuel or gear == 0:
 		return 0.0
 	var pull := _pull(speed, gear, throttle)
 	# Speed governor: near the top speed only the resistance is made up.
@@ -116,6 +122,8 @@ func drive(speed: float, throttle: float, resistance: float) -> float:
 
 ## Deceleration (m/s2) from the closed throttle.
 func engine_braking(speed: float) -> float:
+	if gear == 0:
+		return 0.0
 	var ratios: Array = config.ratios
 	return config.engine_brake * ratios[gear - 1] / ratios[0] * clampf(speed / redline_speed(gear), 0.0, 1.0)
 
@@ -126,7 +134,11 @@ func rev_fraction() -> float:
 
 
 func gear_label() -> String:
-	return "R" if reversing else str(gear)
+	if reversing:
+		return "R"
+	if gear == 0:
+		return "N"
+	return "D" if gear_count() == 1 else str(gear)
 
 
 func _change(to: int) -> void:
@@ -162,6 +174,7 @@ func _pull(speed: float, g: int, throttle: float) -> float:
 
 
 func _auto_shift(speed: float, throttle: float, resistance: float) -> void:
+	gear = maxi(gear, 1)      # the automatic box has no neutral to sit in
 	if reversing or speed < 1.0:
 		gear = 1
 		return

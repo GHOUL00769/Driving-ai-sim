@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       GODOT_VERSION: "4.3"
       GODOT_RELEASE: "4.3-stable"
@@ -188,10 +188,10 @@ jobs:
           grep -q "RESULT failures=0" /tmp/bike.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/bike.log
 
       - name: Vehicle fleet tests (every model drives, cockpit, save, real game)
-        timeout-minutes: 12
+        timeout-minutes: 28
         run: |
           set -o pipefail
-          timeout 700 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/fleet_test.gd 2>&1 | tee /tmp/fleet.log
+          timeout 1500 "$HOME/godot/godot" --headless --path . --fixed-fps 60 --script res://tests/fleet_test.gd 2>&1 | tee /tmp/fleet.log
           grep -q "RESULT failures=0" /tmp/fleet.log && ! grep -qE "SCRIPT ERROR|Parse Error" /tmp/fleet.log
 
       - name: Main menu tests

@@ -8,6 +8,7 @@ const ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
 
 var failures := 0
 var _floor: StaticBody3D
+var measured := {}
 
 
 func _initialize() -> void:
@@ -37,9 +38,14 @@ func _run() -> void:
 			print("PASS [fleet] %s" % VehicleCatalog.info(i).id)
 	_textures("pickup_blue")
 	_textures("sedan_classic")
+	_compare_classes()
+	for i in range(2, VehicleCatalog.count()):
+		await _instruments(VehicleCatalog.info(i).id)
+	await _lamps_in_game()
 	_floor.free()
 	for a in ACTIONS:
 		InputMap.erase_action(a)
+	# (_floor is gone: the game brings its own world.)
 	await _in_game("taxi")
 	await _in_game("scooter")
 	SaveGame.wipe()
@@ -51,7 +57,7 @@ func _add_floor() -> void:
 	_floor = StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(8000.0, 2.0, 8000.0)
+	shape.size = Vector3(30000.0, 2.0, 30000.0)
 	cs.shape = shape
 	_floor.add_child(cs)
 	_floor.position.y = -1.0
@@ -89,7 +95,7 @@ func _release() -> void:
 
 func _reach(v: Node3D, kmh: float) -> float:
 	Input.action_press("throttle")
-	for i in 1800:
+	for i in 3600:
 		await physics_frame
 		if v.get_speed_kmh() >= kmh:
 			return (i + 1) / float(Engine.physics_ticks_per_second)
@@ -136,7 +142,7 @@ func _vehicle(index: int) -> void:
 	Input.action_press("throttle")
 	var top := 0.0
 	var flat := 0
-	for i in 2400:
+	for i in 7200:
 		await physics_frame
 		var now: float = v.get_speed_kmh()
 		flat = flat + 1 if now < top + 0.01 else 0
@@ -187,6 +193,10 @@ func _vehicle(index: int) -> void:
 	v.free()
 	_release()
 
+	measured[id] = {"top": top, "accel": accel, "brake": brake, "circle": circle}
+	var spec := VehicleSpecs.spec(id)
+	_check("%s reaches its own top speed" % id, absf(top - spec.top) < maxf(3.0, spec.top * 0.03),
+		"%.0f km/h, meant to be %d" % [top, spec.top])
 	var figures := [snappedf(top, 0.01), snappedf(accel, 0.01), snappedf(brake, 0.01), snappedf(circle, 0.01)]
 	print("METRIC \"%s\": [%.2f, %.2f, %.2f, %.2f]," % [id, figures[0], figures[1], figures[2], figures[3]])
 	_check("%s has measured garage figures" % id, FleetFigures.FIGURES.has(id))
@@ -215,6 +225,148 @@ func _steering_pose(pack: PackModel) -> Basis:
 		pack.set_first_person(false)
 		return _steering_pose(pack) if not pack._steering.is_empty() else Basis.IDENTITY
 	return pack._steering[0][0].basis if not pack._steering.is_empty() else Basis.IDENTITY
+
+
+## No two vehicles share a specification, and the classes differ as they should.
+func _compare_classes() -> void:
+	var seen := {}
+	for id in VehicleSpecs.TABLE:
+		var row := str(VehicleSpecs.TABLE[id])
+		_check("%s has its own specification" % id, not seen.has(row), "same as %s" % seen.get(row, ""))
+		seen[row] = id
+	var mean := func(kinds: Array, key: String) -> float:
+		var total := 0.0
+		var n := 0
+		for id in measured:
+			if VehicleSpecs.spec(id).kind in kinds:
+				total += measured[id][key]
+				n += 1
+		return total / n
+	var order := [["sports cars accelerate harder than cars", "accel", ["sport"], ["car"]],
+		["cars accelerate harder than trucks", "accel", ["car"], ["truck", "bus"]],
+		["trucks and buses brake longer than cars", "brake", ["car"], ["truck", "bus"]],
+		["trucks and buses turn wider than cars", "circle", ["car"], ["truck", "bus"]],
+		["cars are slower than sports cars", "top", ["car"], ["sport"]]]
+	for line in order:
+		var a: float = mean.call(line[2], line[1])
+		var b: float = mean.call(line[3], line[1])
+		_check(line[0], a < b, "%.2f against %.2f" % [a, b])
+
+
+## The live panel shows what the vehicle is really doing, in manual and automatic.
+func _instruments(id: String) -> void:
+	var v := await _spawn(id)
+	var box: Transmission = v.gearbox
+	v.set_first_person(true)
+	var panel: GaugeCluster = v.cluster
+	_check("%s has a live panel" % id, panel != null and panel.is_visible_in_tree())
+	if panel == null:
+		v.free()
+		return
+	var to_eye: Vector3 = (v.fp_marker.global_position - panel.global_position)
+	var ahead: Vector3 = -v.fp_marker.global_basis.z
+	var off := ahead.angle_to(-to_eye)
+	_check("%s: the panel is in view from the driver's seat" % id,
+		off < 0.8 and to_eye.length() > 0.2 and to_eye.length() < 1.6,
+		"%.0f degrees off, %.2f m" % [rad_to_deg(off), to_eye.length()])
+	_check("%s: the panel faces the driver" % id, panel.global_basis.z.dot(to_eye.normalized()) > 0.9)
+	var still := not v.find_children("*Needle_*", "MeshInstance3D", true, false).any(
+		func(n: Node) -> bool: return n.visible)
+	_check("%s: no motionless needles are left showing" % id, still)
+	_check("%s: dial reaches past its top speed" % id, panel.dial_max >= box.config.top_kmh)
+
+	var lit := {"low": false, "lights": false, "left": false, "right": false, "handbrake": false, "damage": false}
+	Input.action_press("throttle")
+	await _frames(150)
+	panel.show_state(v.get_speed_kmh(), v.tank.level, box.gear_label(), lit)
+	_check("%s: shows the real speed and gear" % id, v.get_speed_kmh() > 5.0
+		and is_equal_approx(panel.speed, v.get_speed_kmh()) and panel.gear == box.gear_label(),
+		"%.1f / %.1f km/h, gear %s / %s" % [panel.speed, v.get_speed_kmh(), panel.gear, box.gear_label()])
+	var before: float = v.tank.level
+	await _frames(240)
+	panel.show_state(v.get_speed_kmh(), v.tank.level, box.gear_label(), lit)
+	_check("%s: fuel goes down as it drives" % id, v.tank.level < before and panel.fuel == v.tank.level)
+	v.tank.refill()
+	panel.show_state(0.0, v.tank.level, box.gear_label(), lit)
+	_check("%s: fuel shows full after refuelling" % id, panel.fuel == 1.0)
+	Input.action_release("throttle")
+	Input.action_press("handbrake")
+	await _frames(5)
+	_check("%s: handbrake lamp follows the handbrake" % id, v.handbrake_on)
+	await _frames(600)
+	Input.action_release("handbrake")
+	await _frames(30)
+	_check("%s: handbrake lamp goes out" % id, not v.handbrake_on)
+
+	# Manual: neutral gives no drive, first does, and BRAKE again gives R.
+	box.manual = true
+	box.reset()
+	box.shift_down(0.0)
+	Input.action_press("throttle")
+	var from := v.global_position
+	await _frames(90)
+	_check("%s: neutral shows N and does not drive" % id,
+		box.gear_label() == "N" and v.global_position.distance_to(from) < 0.5, box.gear_label())
+	Input.action_release("throttle")
+	await _frames(60)
+	box.shift_up()
+	_check("%s: up from neutral" % id, box.gear_label() == ("D" if box.gear_count() == 1 else "1"))
+	Input.action_press("brake")
+	await _frames(90)
+	_check("%s: shows R when reversing" % id, box.gear_label() == "R")
+	Input.action_release("brake")
+	v.set_first_person(false)
+	_check("%s: the panel is off outside the cockpit" % id, not panel.visible)
+	v.free()
+	_release()
+
+
+## In the real game: the buttons light the lamps, and the sedan and motorcycle
+## have panels too.
+func _lamps_in_game() -> void:
+	_floor.process_mode = Node.PROCESS_MODE_DISABLED
+	SaveGame.wipe()
+	var game: Node3D = await _open()
+	for slot in 2:
+		var name_: String = game.vehicle_ids[slot]
+		if slot == 1:
+			game._on_tap("switch_vehicle")
+		if not game.camera.first_person:
+			game._on_tap("camera_toggle")
+		await _frames(40)
+		var v: Node3D = game.vehicles[slot]
+		_check("%s has a live panel" % name_, v.cluster != null and v.cluster.visible)
+		game._on_tap("turn_left")
+		var seen_left := false
+		var seen_dark := false
+		for i in 90:
+			await process_frame
+			seen_left = seen_left or v.cluster.lamps.left
+			seen_dark = seen_dark or not v.cluster.lamps.left
+			_check_once(i == 45, "%s: only the left lamp" % name_, not v.cluster.lamps.right)
+		_check("%s: left indicator blinks" % name_, seen_left and seen_dark)
+		game._on_tap("turn_left")
+		await _frames(5)
+		_check("%s: indicator cancels" % name_, game.turn_signal == 0 and not v.cluster.lamps.left)
+		var was: bool = v.headlights_on()
+		game._on_tap("lights")
+		await _frames(5)
+		_check("%s: headlight switch and lamp agree" % name_,
+			v.headlights_on() != was and v.cluster.lamps.lights == v.headlights_on())
+		v.tank.level = 0.1
+		await _frames(5)
+		_check("%s: low fuel lamp" % name_, v.cluster.lamps.low and is_equal_approx(v.cluster.fuel, v.tank.level))
+		v.tank.refill()
+		Input.action_press("throttle")
+		await _frames(180)
+		await process_frame
+		_check("%s: panel matches the HUD speed" % name_,
+			v.cluster.speed > 5.0 and absf(v.cluster.speed - v.get_speed_kmh()) < 3.0,
+			"%.1f against %.1f" % [v.cluster.speed, v.get_speed_kmh()])
+		Input.action_release("throttle")
+		_check("%s keeps its original numbers" % name_, v.tank.config.litres == (45.0 if slot == 0 else 12.0)
+			and is_equal_approx(v.gearbox.config.top_kmh, 120.0))
+	game.free()
 
 
 ## The shared textures reached the materials, with mipmaps.

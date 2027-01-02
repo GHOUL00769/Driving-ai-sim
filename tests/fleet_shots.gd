@@ -42,6 +42,9 @@ func _run() -> void:
 		if sheet == null:
 			sheet = Image.create(W * 2, H * PER_SHEET, false, Image.FORMAT_RGB8)
 		v.set_first_person(true)
+		# A driving moment, with lamps lit, to show the panel at work.
+		v.cluster.show_state(v.gearbox.config.top_kmh * 0.5, 0.6, "D" if v.gearbox.gear_count() == 1 else "3",
+			{"low": false, "lights": true, "left": true, "right": false, "handbrake": false, "damage": false})
 		camera.fov = 72.0
 		camera.global_transform = v.fp_marker.global_transform
 		await _capture(sheet, Vector2i(0, row * H))

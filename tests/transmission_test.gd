@@ -172,7 +172,8 @@ func _manual(id: String) -> void:
 		not box.shift_down(100.0 / 3.6) or box.redline_speed(count - 1) * 3.6 >= 98.0)
 	for i in 12:
 		box.shift_down(0.0)
-	_check("%s cannot shift below first" % id, box.gear == 1)
+	_check("%s goes no lower than neutral" % id, box.gear == 0 and box.gear_label() == "N")
+	box.shift_up()
 	for i in count - 1:
 		box.shift_up()
 	_check("%s refuses first gear at speed" % id, not box.shift_down(30.0) or box.gear > 2, box.notice)

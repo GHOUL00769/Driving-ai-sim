@@ -9,11 +9,11 @@ signal tapped(action: String)
 const HOLD_ACTIONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake"]
 const TAP_ACTIONS := ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle",
 	"gear_up", "gear_down", "transmission_toggle",
-	"gear_menu"]
+	"gear_menu", "turn_left", "turn_right", "lights"]
 const TILE := 128
 const ICONS := ["throttle", "brake", "steer_left", "steer_right", "handbrake",
 	"camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle", "gear_menu", "panel",
-	"gear_up", "gear_down"]
+	"gear_up", "gear_down", "turn_left", "turn_right", "lights"]
 const ACCENT := {"throttle": Color(0.25, 0.85, 0.45), "brake": Color(0.95, 0.3, 0.25),
 	"handbrake": Color(1.0, 0.7, 0.2)}
 
@@ -60,6 +60,9 @@ var blocked := false:         # a window is open over the controls
 			_touches.clear()
 			queue_redraw()
 
+var _left_lit := false
+var _right_lit := false
+var _lights_lit := false
 var _gear := "1"
 var _rpm := 0
 var _notice := ""
@@ -92,6 +95,16 @@ func update_info(vehicle: String, weather_name: String, clock: String, cam: Stri
 	_fps = fps
 	_cpu = roundi((Performance.get_monitor(Performance.TIME_PROCESS) 
 		+ Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
+	queue_redraw()
+
+
+## The turn signal and headlight buttons light up with the lamps themselves.
+func show_lamps(left: bool, right: bool, lights: bool) -> void:
+	if left == _left_lit and right == _right_lit and lights == _lights_lit:
+		return
+	_left_lit = left
+	_right_lit = right
+	_lights_lit = lights
 	queue_redraw()
 
 
@@ -146,6 +159,8 @@ func _rects() -> Dictionary:
 		"throttle": Rect2(w - 185.0, h - 200.0, 170.0, 170.0),
 		"handbrake": Rect2(w - 155.0, h - 325.0, 110.0, 110.0),
 	}
+	out.turn_left = Rect2(45.0, h - 290.0, 95.0, 95.0)
+	out.turn_right = Rect2(240.0, h - 290.0, 95.0, 95.0)
 	out.gear_menu = Rect2(w - 155.0, h - 450.0, 110.0, 110.0)
 	if gear_open:
 		out.gear_up = Rect2(w - 150.0, h - 562.0, 100.0, 100.0)
@@ -156,7 +171,7 @@ func _rects() -> Dictionary:
 	elif service != "":
 		out.service = Rect2(w * 0.5 - 150.0, 140.0, 300.0, 86.0)
 	var x := w - 100.0
-	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle"]:
+	for action in ["camera_toggle", "weather_cycle", "time_skip", "switch_vehicle", "quality_cycle", "lights"]:
 		out[action] = Rect2(x, 18.0, 82.0, 82.0)
 		x -= 96.0
 	return out
@@ -198,6 +213,12 @@ func _draw() -> void:
 		var pressed := _touches.values().has(action) and not _disabled(action)
 		var tint: Color = ACCENT.get(action, Color.WHITE)
 		var alpha := 1.0 if pressed else (0.22 if _disabled(action) else 0.72)
+		if (action == "turn_left" and _left_lit) or (action == "turn_right" and _right_lit):
+			tint = Color(0.25, 1.0, 0.4)
+			alpha = 1.0
+		elif action == "lights" and _lights_lit:
+			tint = Color(0.4, 0.7, 1.0)
+			alpha = 1.0
 		var rect: Rect2 = rects[action]
 		if pressed:
 			rect = rect.grow(-5.0)
@@ -240,7 +261,7 @@ func _draw() -> void:
 
 
 func _make_atlas() -> ImageTexture:
-	var img := Image.create(TILE * 4, TILE * 4, false, Image.FORMAT_RGBA8)
+	var img := Image.create(TILE * 4, TILE * 5, false, Image.FORMAT_RGBA8)
 	for index in ICONS.size():
 		var icon: String = ICONS[index]
 		var origin := Vector2i((index % 4) * TILE, (index / 4) * TILE)
@@ -275,6 +296,13 @@ func _icon_covers(icon: String, p: Vector2) -> bool:
 			return (ax < 0.09 and ay < 0.42) or (ay < 0.09 and ax < 0.42)
 		"gear_down":                      # minus
 			return ay < 0.09 and ax < 0.42
+		"turn_left", "turn_right":        # a signal arrow with its tail
+			var x := p.x if icon == "turn_right" else -p.x
+			return (x > 0.0 and x < 0.55 and ay < (0.55 - x) * 0.8) or (x > -0.5 and x <= 0.0 and ay < 0.17)
+		"lights":                         # a headlamp and its beam
+			var lamp := p.x > 0.0 and Vector2(p.x, p.y).length() < 0.4
+			var beam := p.x > -0.55 and p.x < -0.12 and fposmod(p.y - p.x * 0.25 + 0.06, 0.24) < 0.09 and ay < 0.42
+			return lamp or beam
 		"steer_right":
 			return p.x < 0.5 and p.x > -0.3 and ay < (0.5 - p.x) * 0.65
 		"throttle":                       # accelerator pedal

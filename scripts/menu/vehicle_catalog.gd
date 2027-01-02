@@ -52,8 +52,10 @@ static func all() -> Array:
 			var base: Dictionary = VEHICLES[1 if bike else 0]
 			var f: Array = FleetFigures.FIGURES.get(model.id,
 				[base.top_kmh, base.accel_s, base.brake_m, base.circle_m])
+			var spec := VehicleSpecs.spec(model.id)
+			var box := "%d gears" % spec.gears if spec.gears > 1 else "single speed"
 			_all.append({"id": model.id, "name": _name(model.id),
-				"type": "%s · %s" % [kind, "leans into turns · 6 gears" if bike else "5 gears"],
+				"type": "%s · %s · %s kg" % [kind, box, _thousands(spec.mass)],
 				"top_kmh": f[0], "accel_s": f[1], "brake_m": f[2], "circle_m": f[3]})
 	return _all
 
@@ -63,6 +65,10 @@ static func _name(id: String) -> String:
 		return NAMES[id]
 	var words := Array(id.trim_suffix("-light").replace("_", "-").split("-"))
 	return " ".join(words.map(func(w: String) -> String: return w.left(1).to_upper() + w.substr(1)))
+
+
+static func _thousands(value: int) -> String:
+	return Wallet.text(value).trim_prefix("$")
 
 
 static func info(index: int) -> Dictionary:

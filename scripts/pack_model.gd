@@ -112,6 +112,25 @@ func roll(wheel: Dictionary, spin: float, turn: float) -> void:
 	wheel.node.transform = Transform3D(basis, origin)
 
 
+## Replaces the modelled, motionless instrument pod with a live one in the same
+## place. Call after set_first_person(true), when a cockpit file is loaded.
+func build_cluster(kind: String, top_kmh: float) -> GaugeCluster:
+	var pods := find_children("*Instrument_Cluster*", "MeshInstance3D", true, false)
+	var pod: MeshInstance3D = pods.back()
+	for part in ["*Instrument_Cluster*", "*Needle_*", "*Gear_Display*"]:
+		for node in find_children(part, "MeshInstance3D", true, false):
+			node.visible = false
+	var parent: Node3D = pod.get_parent()
+	var bounds: AABB = pod.transform * pod.get_aabb()
+	var cluster := GaugeCluster.new(kind, top_kmh, bounds.size.x * 1.12)
+	parent.add_child(cluster)
+	var seat: Vector3 = parent.global_transform.affine_inverse() * (global_transform * eye)
+	var centre := bounds.get_center()
+	# Just proud of the old pod's face, on the side the driver sits.
+	cluster.face_toward(centre + (seat - centre).normalized() * bounds.size.x * 0.11, seat)
+	return cluster
+
+
 func set_first_person(on: bool) -> void:
 	if not info.fp:
 		return

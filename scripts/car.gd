@@ -24,6 +24,20 @@ var _middle := 0.0           # z halfway between the axles
 var _front := -2.25          # z of the nose, for the lights
 var _lamp_x := 0.6
 var _loose: Array = []       # {wheel, steers, spin}: visual wheels without physics
+var on_road := true          # set by the game from the map
+var handbrake_on := false
+var spec: Dictionary         # VehicleSpecs; the sedan's numbers are the constants
+var cluster: GaugeCluster
+var _reverse_force := REVERSE_FORCE
+var _reverse_speed := REVERSE_SPEED
+var _brake_force := BRAKE_FORCE
+var _handbrake_force := HANDBRAKE_FORCE
+var _park_brake := PARK_BRAKE
+var _max_steer := MAX_STEER
+var _cornering := MAX_CORNERING
+var _steer_rate := 8.0
+var _grip := 1.0
+var _offroad := 1.0          # 1 = rough ground costs nothing
 var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
@@ -56,6 +70,8 @@ var _brake_was_down := false
 
 func _ready() -> void:
 	mass = 1200.0
+	if pack != null:
+		_apply_spec()
 	# The wheels are rays, so anything touching the body itself is a knock.
 	contact_monitor = true
 	max_contacts_reported = 8
@@ -103,6 +119,7 @@ func _physics_process(delta: float) -> void:
 		steer_in = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
 		hand = Input.get_action_strength("handbrake")
 
+	handbrake_on = hand > 0.0 or hold_still
 	var speed := linear_velocity.length()
 	var forward_speed := linear_velocity.dot(-global_transform.basis.z)
 
@@ -118,6 +135,10 @@ func _physics_process(delta: float) -> void:
 	var road_speed := absf(forward_speed)
 	var climb := 9.8 * -global_transform.basis.z.y
 	var resistance := ROLL_DRAG + AIR_DRAG * speed * speed
+	var surface := surface_grip
+	if not on_road:
+		resistance += (1.0 - _offroad) * 1.8
+		surface *= 1.0 - (1.0 - _offroad) * 0.35
 	if (throttle < 0.05 or tank.is_empty()) and not _reversing:
 		resistance += gearbox.engine_braking(road_speed)
 	gearbox.reversing = _reversing
@@ -127,14 +148,14 @@ func _physics_process(delta: float) -> void:
 	# so driving forward needs a negative force. Brakes only act at zero force.
 	var drive := 0.0
 	var accel := 0.0
-	var braking := 0.0 if _controlled else PARK_BRAKE
+	var braking := 0.0 if _controlled else _park_brake
 	if hand > 0.0:
 		pass
 	elif _reversing:
 		if not tank.is_empty():
-			drive = REVERSE_FORCE * brake_in * clampf(REVERSE_SPEED + forward_speed, 0.0, 1.0)
+			drive = _reverse_force * brake_in * clampf(_reverse_speed + forward_speed, 0.0, 1.0)
 	elif brake_down:
-		braking = BRAKE_FORCE * brake_in * surface_grip * VehicleDamage.braking(damage.amount)
+		braking = _brake_force * brake_in * surface * VehicleDamage.braking(damage.amount)
 	else:
 		accel = gearbox.drive(road_speed, throttle, resistance + climb)
 		drive = -accel * mass / _rear_wheels.size()
@@ -143,7 +164,7 @@ func _physics_process(delta: float) -> void:
 			hold_still = false
 		else:
 			drive = 0.0
-			braking = BRAKE_FORCE
+			braking = _brake_force
 			# Brakes alone still creep downhill: once the suspension has
 			# settled, lock the body where it is.
 			_held_for += delta
@@ -159,14 +180,14 @@ func _physics_process(delta: float) -> void:
 		apply_central_force(-linear_velocity / speed * slow * mass)
 
 	for wheel in _rear_wheels:
-		wheel.wheel_friction_slip = lerpf(GRIP_NORMAL * surface_grip * surface_grip, GRIP_HANDBRAKE, hand)
+		wheel.wheel_friction_slip = lerpf(GRIP_NORMAL * _grip * surface * surface, GRIP_HANDBRAKE, hand)
 		if hand > 0.0:
-			wheel.brake = HANDBRAKE_FORCE * hand
+			wheel.brake = _handbrake_force * hand
 
-	var steer_limit := minf(MAX_STEER / (1.0 + speed * 0.05),
-		atan(_wheelbase * MAX_CORNERING / maxf(speed * speed, 1.0)))
+	var steer_limit := minf(_max_steer / (1.0 + speed * 0.05),
+		atan(_wheelbase * _cornering / maxf(speed * speed, 1.0)))
 	steer_limit *= VehicleDamage.steering(damage.amount)
-	steering = lerpf(steering, steer_in * steer_limit, clampf(delta * 8.0, 0.0, 1.0))
+	steering = lerpf(steering, steer_in * steer_limit, clampf(delta * _steer_rate, 0.0, 1.0))
 
 	engine_sound.rpm = gearbox.rev_fraction()
 	if pack == null:
@@ -187,6 +208,10 @@ func set_controlled(on: bool) -> void:
 		gearbox.reset()
 	damage.reset()
 	_last_velocity = Vector3.ZERO
+
+
+func headlights_on() -> bool:
+	return _lights_on
 
 
 func set_headlights(on: bool) -> void:
@@ -212,6 +237,38 @@ func set_first_person(on: bool) -> void:
 		pack.set_first_person(on)
 	else:
 		_model.set_first_person(on)
+	if on and cluster == null:
+		_build_cluster()
+	if cluster != null:
+		cluster.visible = on
+
+
+func _build_cluster() -> void:
+	if pack != null:
+		cluster = pack.build_cluster(spec.kind, gearbox.config.top_kmh)
+	else:
+		cluster = GaugeCluster.new("car", gearbox.config.top_kmh, 0.27)
+		_model.add_child(cluster)
+		cluster.face_toward(Vector3(-0.38, 0.16, -0.60), Vector3(-0.38, 0.52, 0.14))
+		_model.needle.visible = false
+
+
+## This vehicle's own engine, tank, brakes, steering and weight.
+func _apply_spec() -> void:
+	spec = VehicleSpecs.spec(pack.id)
+	gearbox = Transmission.new(VehicleSpecs.gearbox(pack.id))
+	tank = FuelTank.new(VehicleSpecs.tank(pack.id))
+	mass = spec.mass
+	var weight: float = mass / 1200.0
+	_brake_force = BRAKE_FORCE * weight * spec.brake
+	_handbrake_force = HANDBRAKE_FORCE * weight * minf(spec.brake, 1.0)
+	_park_brake = PARK_BRAKE * weight
+	_reverse_force = REVERSE_FORCE * weight
+	_reverse_speed = spec.reverse / 3.6
+	_steer_rate = spec.steer
+	_grip = spec.grip
+	_offroad = spec.offroad
+	_cornering = VehicleSpecs.KINDS[spec.kind][5]
 
 
 ## A processed model: boxes, axles and visual wheels taken from its own shape.
@@ -252,7 +309,8 @@ func _build_pack() -> void:
 				if w.pos.x * side > 0.05 and (found == null or w.pos.x * side > found.pos.x * side):
 					found = w
 			var x: float = found.pos.x if found != null else side * 0.3
-			var spot := Vector3(x, GROUND + radius + 0.10, axle[0])
+			# At rest the spring is pressed in by g / 4k; place the wheel to suit.
+			var spot := Vector3(x, GROUND + radius + _rest() - 9.8 / (4.0 * spec.stiff), axle[0])
 			var node := _physics_wheel(spot, radius, axle[1], not axle[1])
 			if found != null:
 				var mesh: Node3D = found.node
@@ -260,6 +318,8 @@ func _build_pack() -> void:
 				mesh.transform = Transform3D(found.rest.basis, Vector3.ZERO)
 				node.add_child(mesh)
 				carried.append(mesh)
+	# The steering lock that gives this vehicle its turning circle at 25 km/h.
+	_max_steer = clampf(atan(_wheelbase / (spec.circle * 0.5)) * 1.35, 0.3, 0.95)
 	for w in pack.wheels:
 		if not carried.has(w.node):
 			_loose.append({"wheel": w, "steers": absf(w.pos.z - front_z) < 0.2, "spin": 0.0})
@@ -326,6 +386,11 @@ func _build_lights_and_markers() -> void:
 			maxf(5.0, pack.box.size.z * 0.9 + 2.0))
 
 
+## Suspension length: longer for the big-travel off-roaders.
+func _rest() -> float:
+	return 0.22 if pack != null and spec.offroad >= 0.9 else 0.15
+
+
 func _add_box(pos: Vector3, size: Vector3) -> void:
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -345,14 +410,17 @@ func _physics_wheel(pos: Vector3, radius: float, steer: bool, drive: bool) -> Ve
 	var w := VehicleWheel3D.new()
 	w.position = pos
 	w.wheel_radius = radius
-	w.wheel_rest_length = 0.15
-	w.suspension_travel = 0.3
-	w.suspension_stiffness = 50.0
-	w.damping_compression = 0.88
-	w.damping_relaxation = 1.5
-	w.suspension_max_force = 20000.0
-	w.wheel_friction_slip = GRIP_NORMAL
-	w.wheel_roll_influence = 0.5
+	var stiffness: float = 50.0 if pack == null else float(spec.stiff)
+	var soft := stiffness <= 36.0
+	w.wheel_rest_length = _rest()
+	w.suspension_travel = _rest() * 2.0
+	w.suspension_stiffness = stiffness
+	w.damping_compression = 0.6 if soft else 0.88
+	w.damping_relaxation = 0.95 if soft else 1.5
+	w.suspension_max_force = maxf(20000.0, mass * 20000.0 / 1200.0)
+	w.wheel_friction_slip = GRIP_NORMAL * _grip
+	# Tall vehicles are given less body roll, so that they do not topple.
+	w.wheel_roll_influence = 0.25 if pack != null and pack.box.size.y > 2.2 else 0.5
 	w.use_as_steering = steer
 	w.use_as_traction = drive
 	add_child(w)

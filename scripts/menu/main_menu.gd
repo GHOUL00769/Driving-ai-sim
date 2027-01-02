@@ -396,7 +396,7 @@ func _refresh_vehicle() -> void:
 	values.vehicle_name.text = v.name.to_upper()
 	values.vehicle_type.text = v.type
 	values.condition.text = "%d%%" % roundi((1.0 - SaveGame.data().vehicles[v.id].damage) * 100.0)
-	var tank := FuelTank.new(FuelTank.MOTORCYCLE if VehicleCatalog.is_bike(v.id) else FuelTank.SEDAN)
+	var tank := FuelTank.new(VehicleSpecs.tank(v.id))
 	tank.level = SaveGame.data().vehicles[v.id].fuel
 	values.fuel.text = "%d%% of %d L" % [ceili(tank.level * 100.0), roundi(tank.config.litres)]
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

@@ -25,6 +25,16 @@ var _half_base := HALF_WHEELBASE
 var _rider: MeshInstance3D
 var _bar := 0.0
 var _spin := 0.0
+var handbrake_on := false
+var spec: Dictionary         # VehicleSpecs; the original's numbers are the constants
+var cluster: GaugeCluster
+var _brake_decel := BRAKE_DECEL
+var _turn_rate := TURN_RATE
+var _max_lean := MAX_LEAN
+var _bar_rate := 6.0
+var _grip := 1.0
+var _rough := 1.0            # share of the original's off-road drag
+var _reverse_speed := REVERSE_SPEED
 var fp_marker: Marker3D
 var tp_marker: Marker3D
 var engine_sound: EngineSound
@@ -58,6 +68,8 @@ var _lights_on := false
 
 
 func _ready() -> void:
+	if pack != null:
+		_apply_spec()
 	floor_snap_length = 0.6   # stay on the road over crests
 	floor_max_angle = deg_to_rad(42.0)   # anything steeper is a wall
 	var col := CollisionShape3D.new()
@@ -113,6 +125,7 @@ func _physics_process(delta: float) -> void:
 		hand = Input.get_action_strength("handbrake")
 		steer_in = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
 
+	handbrake_on = hand > 0.0 or hold_still
 	damage.tick(delta)
 	gearbox.damage = damage.amount
 	gearbox.no_fuel = tank.is_empty()
@@ -133,8 +146,8 @@ func _physics_process(delta: float) -> void:
 
 	var ratio := clampf(_fwd_speed / HANDLING_SPEED, 0.0, 1.0)
 	var turning := clampf(_fwd_speed / 8.0, -0.4, 1.0)    # reverses when backing up
-	rotate_y(steer_in * TURN_RATE * VehicleDamage.steering(damage.amount) * turning * (1.0 - 0.4 * ratio) * delta)
-	_lean.rotation.z = lerpf(_lean.rotation.z, steer_in * MAX_LEAN * maxf(turning, 0.0),
+	rotate_y(steer_in * _turn_rate * VehicleDamage.steering(damage.amount) * turning * (1.0 - 0.4 * ratio) * delta)
+	_lean.rotation.z = lerpf(_lean.rotation.z, steer_in * _max_lean * maxf(turning, 0.0),
 		clampf(delta * 6.0, 0.0, 1.0))
 	_lean.rotation.x = lerpf(_lean.rotation.x, slope if grounded else 0.0, clampf(delta * 8.0, 0.0, 1.0))
 
@@ -173,7 +186,7 @@ func _physics_process(delta: float) -> void:
 		for wheel in _model.wheels:
 			wheel.rotate_x(-_fwd_speed / 0.33 * delta)
 	else:
-		_bar = lerpf(_bar, steer_in * 0.3, clampf(delta * 6.0, 0.0, 1.0))
+		_bar = lerpf(_bar, steer_in * 0.3, clampf(delta * _bar_rate, 0.0, 1.0))
 		pack.steer(0.0 if pack.handlebar == null else _bar)
 		_spin = fposmod(_spin - _fwd_speed / 0.3 * delta, TAU)
 		for w in pack.wheels:
@@ -221,11 +234,11 @@ func _read_ground(forward: Vector3) -> void:
 func _drag() -> float:
 	if on_road:
 		return ROLL_DRAG
-	return OFFROAD_DRAG + OFFROAD_DRAG_SQ * _fwd_speed * _fwd_speed
+	return ROLL_DRAG + (OFFROAD_DRAG - ROLL_DRAG + OFFROAD_DRAG_SQ * _fwd_speed * _fwd_speed) * _rough
 
 
 func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float) -> void:
-	var grip := (ROAD_GRIP if on_road else OFFROAD_GRIP) * surface_grip
+	var grip := (ROAD_GRIP if on_road else OFFROAD_GRIP) * surface_grip * _grip
 	var traction := grip * GRAVITY * cos(slope)      # the most the tyres can push
 	var downhill := -GRAVITY * sin(slope)            # gravity along the heading
 	var drag := _drag()
@@ -236,7 +249,7 @@ func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float) 
 	_fwd_speed += downhill * delta
 	var stopping := hand
 	if _reversing:
-		if brake_in > 0.0 and _fwd_speed > -REVERSE_SPEED:
+		if brake_in > 0.0 and _fwd_speed > -_reverse_speed:
 			_fwd_speed -= minf(brake_in * REVERSE_ACCEL, traction) * delta
 		elif brake_in == 0.0:
 			stopping = maxf(stopping, 0.2)           # feet down: come to rest
@@ -246,7 +259,7 @@ func _apply_forces(delta: float, throttle: float, brake_in: float, hand: float) 
 		_drive_accel = minf(push, traction)
 		_fwd_speed += _drive_accel * delta
 	# Brakes scale with grip; on a dry road they are as strong as before.
-	_fwd_speed = move_toward(_fwd_speed, 0.0, stopping * BRAKE_DECEL * minf(grip, 1.0) * VehicleDamage.braking(damage.amount) * delta)
+	_fwd_speed = move_toward(_fwd_speed, 0.0, stopping * _brake_decel * minf(grip, 1.0) * VehicleDamage.braking(damage.amount) * delta)
 	_fwd_speed = move_toward(_fwd_speed, 0.0, drag * delta)
 
 	if throttle == 0.0 and not _reversing and absf(_fwd_speed) < 0.3 and absf(downhill) < HOLD_GRAVITY:
@@ -274,6 +287,10 @@ func set_controlled(on: bool) -> void:
 	_air_time = 0.0
 
 
+func headlights_on() -> bool:
+	return _lights_on
+
+
 func set_headlights(on: bool) -> void:
 	_lights_on = on
 	_headlight.visible = on and _real_light
@@ -292,9 +309,35 @@ func get_speed_kmh() -> float:
 func set_first_person(on: bool) -> void:
 	if pack == null:
 		_model.set_first_person(on)
-		return
-	pack.set_first_person(on)
-	_rider.visible = not on
+	else:
+		pack.set_first_person(on)
+		_rider.visible = not on
+	if on and cluster == null:
+		_build_cluster()
+	if cluster != null:
+		cluster.visible = on
+
+
+func _build_cluster() -> void:
+	if pack != null:
+		cluster = pack.build_cluster(spec.kind, gearbox.config.top_kmh)
+	else:
+		cluster = GaugeCluster.new("moto", gearbox.config.top_kmh, 0.2)
+		_model.add_child(cluster)
+		cluster.face_toward(Vector3(0.0, 1.09, -0.49), Vector3(0.0, 1.42, 0.14))
+
+
+func _apply_spec() -> void:
+	spec = VehicleSpecs.spec(pack.id)
+	gearbox = Transmission.new(VehicleSpecs.gearbox(pack.id))
+	tank = FuelTank.new(VehicleSpecs.tank(pack.id))
+	_brake_decel = BRAKE_DECEL * spec.brake
+	_turn_rate = TURN_RATE * 10.12 / spec.circle    # the original's circle is 10.12 m
+	_max_lean = MAX_LEAN if spec.kind == "moto" else 0.32
+	_bar_rate = spec.steer
+	_grip = spec.grip
+	_rough = 1.4 - spec.offroad                     # the original: 0.4
+	_reverse_speed = spec.reverse / 3.6
 
 
 func _build_visuals() -> void:
