@@ -72,7 +72,7 @@ jobs:
 
       - name: Process vehicles
         env:
-          ONLY: ${{ inputs.only || '^(coupe_crimson|cargo_van_cream)[.]' }}
+          ONLY: ${{ inputs.only }}
           SELFTEST: ${{ steps.collect.outputs.selftest }}
         run: |
           set -o pipefail
@@ -80,7 +80,7 @@ jobs:
           [ "$SELFTEST" = "true" ] && EXTRA="--allow-failures"
           ~/blender/blender -b --factory-startup --python-exit-code 1 --python tools/blender/process_vehicles.py -- \
             --work "$RUNNER_TEMP/work" --out assets_processed/vehicles/Vehicle_Overhaul \
-            --reports reports --only "$ONLY" $EXTRA | tee /tmp/process.log | grep -E "^(===|---|DBG|FAILED|Traceback|  File|[A-Za-z]*Error)"
+            --reports reports --only "$ONLY" $EXTRA | tee /tmp/process.log | grep -E "^(===|---|FAILED|Traceback|  File|[A-Za-z]*Error)"
 
       - name: Show the self-test previews in the log
         if: steps.collect.outputs.selftest == 'true'

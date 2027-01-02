@@ -342,14 +342,25 @@ def dark_sampler(o):
         w, h = image.size
         pixels = np.empty(w * h * 4, dtype=np.float32)
         image.pixels.foreach_get(pixels)
-        lum = pixels.reshape(h, w, 4)[:, :, :3] @ np.array((0.2126, 0.7152, 0.0722))
+        rgb = pixels.reshape(h, w, 4)[:, :, :3]
         for axis in (0, 1):
-            lum = sum(np.roll(lum, k, axis) for k in range(-2, 3)) / 5
+            rgb = sum(np.roll(rgb, k, axis) for k in range(-2, 3)) / 5
+        # Window art is a dark neutral-to-blue gradient; shaded paint has colour.
+        window = ((rgb @ np.array((0.2126, 0.7152, 0.0722)) < 0.43)
+                  & (rgb.max(2) - rgb.min(2) < 0.12) & (rgb[:, :, 2] >= rgb[:, :, 0] - 0.02) & (rgb[:, :, 1] - rgb[:, :, 2] < 0.04))
+
+        # Window art is solid: drop the speckle that grainy trim art leaves.
+        def box(mask):
+            m = mask.astype(float)
+            for axis in (0, 1):
+                m = sum(np.roll(m, k, axis) for k in range(-4, 5)) / 9
+            return m
+        window &= box(box(window) > 0.85) > 0.01
 
         def dark(points):
             x = (np.mod(points[:, 0], 1.0) * (w - 1)).astype(int)
             y = (np.mod(points[:, 1], 1.0) * (h - 1)).astype(int)
-            return lum[y, x] < 0.22
+            return window[y, x]
         return dark
     return None
 
@@ -441,21 +452,27 @@ def move_and_remove(body, moves, remove):
     body.data.update()
 
 def body_data(objects):
-    """World-space triangles, corner UVs and material names of several objects."""
-    tris_, uvs, names = [], [], []
+    """World-space triangles, corner UVs, material names, corner colours and the
+    colour layer's name, for several objects."""
+    tris_, uvs, names, colours, colour_name = [], [], [], [], None
     for o in objects:
         mesh = o.data
         mesh.calc_loop_triangles()
         v, _, _ = arrays(o)
         layer = mesh.uv_layers.active
+        paint = mesh.color_attributes.active_color
+        if paint:
+            colour_name = colour_name or paint.name
         for tri in mesh.loop_triangles:
             tris_.append([v[i] for i in tri.vertices])
             uvs.append([tuple(layer.data[i].uv) if layer else (0.0, 0.0) for i in tri.loops])
+            corners = tri.vertices if paint and paint.domain == "POINT" else tri.loops
+            colours.append([tuple(paint.data[i].color) if paint else (1.0, 1.0, 1.0, 1.0) for i in corners])
             slot = o.material_slots[tri.material_index] if o.material_slots else None
             names.append(slot.material.name if slot and slot.material else "")
-    return np.array(tris_), np.array(uvs), names
+    return np.array(tris_), np.array(uvs), names, np.array(colours), colour_name
 
-def triangle_mesh(name, tris_, materials, index, uvs=None):
+def triangle_mesh(name, tris_, materials, index, uvs=None, colours=None, colour_name=None):
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([tuple(p) for p in tris_.reshape(-1, 3)], [], [(i, i + 1, i + 2) for i in range(0, len(tris_) * 3, 3)])
     for m in materials:
@@ -466,6 +483,10 @@ def triangle_mesh(name, tris_, materials, index, uvs=None):
         layer = mesh.uv_layers.new(name="UVMap")
         for loop, uv in zip(layer.data, uvs.reshape(-1, 2)):
             loop.uv = tuple(uv)
+    if colour_name:
+        paint = mesh.color_attributes.new(colour_name, "FLOAT_COLOR", "CORNER")
+        paint.data.foreach_set("color", colours.astype(np.float32).ravel())
+        mesh.color_attributes.active_color = paint
     o = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(o)
     weld(o)  # one vertex per point again, with hard edges kept
@@ -492,45 +513,14 @@ def build_first_person(fp, path):
     data = fp["data"]
     uvs = [bary @ fp["uvs"][i] for i, bary in data["kept"]]
     body = np.array([bary @ fp["tris"][i] for i, bary in data["kept"]])
-    triangle_mesh("FP_Body", body, originals, [names.index(fp["materials"][i]) for i, _ in data["kept"]], np.array(uvs))
+    triangle_mesh("FP_Body", body, originals, [names.index(fp["materials"][i]) for i, _ in data["kept"]], np.array(uvs),
+                  np.array([bary @ fp["colours"][i] for i, bary in data["kept"]]), fp["colour_name"])
     for name, part, material in (("FP_Dash", data["dash"], int_material("Int_Dark")),
                                  ("FP_Lining", data["lining"], int_material("Int_Trim")),
                                  ("FP_Glass", data["glass"], glass_material())):
         if len(part):
             triangle_mesh(name, part, [material], [0] * len(part))
-    o = bpy.data.objects["FP_Body"]
-    for m in o.data.materials:
-        image = next((n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image), None)
-        print("DBG", m.name, image and (image.name, tuple(image.size), image.has_data))
-    u = np.array([tuple(d.uv) for d in o.data.uv_layers.active.data])
-    area = lambda t: float(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2) if len(t) else 0
-    print("DBG uv", u.min(0), u.max(0), "area body", area(body), "glass", area(data["glass"]),
-          "glass low/high", data["glass"].reshape(-1, 3).min(0), data["glass"].reshape(-1, 3).max(0))
     build(data["parts"])
-    bpy.context.view_layer.update()
-    eye, t36 = Vector(data["eye"]), math.tan(math.radians(36))
-    for px, py in ((240, 103), (265, 106), (60, 100), (160, 60)):
-        d = Vector((0, 0.986, -0.168)) + Vector((1, 0, 0)) * ((px - 160) / 90 * t36) + Vector((0, 0.168, 0.986)) * ((90 - py) / 90 * t36)
-        d.normalize()
-        at, hits = eye, []
-        for _ in range(4):
-            ok, point, normal, _i, obj, _m = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), at, d)
-            if not ok:
-                break
-            hits.append((obj.name, tuple(round(v, 2) for v in point), "front" if normal.dot(d) < 0 else "back"))
-            if obj.name == "FP_Body":
-                me = obj.data
-                face = me.polygons[_i]
-                uv = sum((Vector(me.uv_layers.active.data[l].uv) for l in face.loop_indices), Vector((0, 0))) / 3
-                mat = me.materials[face.material_index]
-                img = next(n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image)
-                w, h = img.size
-                k = (int(uv.y % 1 * (h - 1)) * w + int(uv.x % 1 * (w - 1))) * 4
-                bsdf = mat.node_tree.nodes["Principled BSDF"]
-                print("DBG hit", mat.name, tuple(round(v, 3) for v in uv), [round(v, 2) for v in img.pixels[k:k + 3]], img.filepath, img.packed_file is not None,
-                      [(l.from_node.type, l.to_socket.name) for l in mat.node_tree.links], list(bsdf.inputs["Base Color"].default_value))
-            at = point + d * 0.003
-        print("DBG ray", px, py, hits)
     new = [o for o in bpy.context.scene.objects if o not in before]
     bpy.ops.object.select_all(action="DESELECT")
     for o in new:
@@ -597,7 +587,7 @@ def add_interior(name, folder):
         return note, added, None, Vector(fit["eye"]), fit["problems"]
     # Painted windows: a first-person copy of the body and windows, cut open.
     bodies = [o for o in others if "body" in o.name.lower()] or [max(others, key=tris)]
-    body_tris, uvs, materials = body_data(bodies)
+    body_tris, uvs, materials, colours, colour_name = body_data(bodies)
     panes = soup(glass) if glass else None
     dark = None if glass else dark_sampler(max(bodies, key=tris))
     if panes is None and dark is None:
@@ -607,7 +597,7 @@ def add_interior(name, folder):
     if data is None:
         return "Closed body and no windscreen found: needs manual modelling. Not changed.", 0, None, None, []
     data["glass"] = panes if panes is not None else data["windows"]
-    fp = {"data": data, "tris": body_tris, "uvs": uvs, "materials": materials,
+    fp = {"data": data, "tris": body_tris, "uvs": uvs, "materials": materials, "colours": colours, "colour_name": colour_name,
           "replaces": [o.name for o in bodies + glass]}
     note = (f"Painted windows: added a first-person file with this vehicle's own body cut open, see-through "
             f"glass, lining and a fitted interior (wheel {data['radius'] * 200:.0f} cm). Third person unchanged.")
