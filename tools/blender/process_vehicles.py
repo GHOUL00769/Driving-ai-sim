@@ -332,34 +332,26 @@ def soup(objs):
     parts = [arrays(o) for o in objs]
     return np.vstack([v[t] for v, t, _ in parts]) if parts else np.zeros((0, 3, 3))
 
-def dark_triangles(o):
-    """Triangles painted very dark: the windows of texture-only models."""
-    m = o.data
-    v, t, poly = arrays(o)
-    if not m.uv_layers.active:
-        return np.zeros((0, 3, 3))
-    loops = np.empty(len(m.loop_triangles) * 3, dtype=np.int64)
-    m.loop_triangles.foreach_get("loops", loops)
-    uv = np.empty(len(m.loops) * 2, dtype=np.float32)
-    m.uv_layers.active.data.foreach_get("uv", uv)
-    centre = uv.reshape(-1, 2)[loops.reshape(-1, 3)].mean(1)
-    material_of = np.array([m.polygons[i].material_index for i in poly])
-    found = []
-    for index, slot in enumerate(o.material_slots):
-        mat = slot.material
-        image = next((n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image), None) if mat and mat.use_nodes else None
+def dark_sampler(o):
+    """dark(uv points) for the object's texture, softened so edges are clean."""
+    for slot in o.material_slots:
+        tree = slot.material.node_tree if slot.material else None
+        image = next((n.image for n in tree.nodes if n.type == "TEX_IMAGE" and n.image), None) if tree else None
         if image is None:
             continue
         w, h = image.size
-        pixels = np.empty(w * h * image.channels, dtype=np.float32)
+        pixels = np.empty(w * h * 4, dtype=np.float32)
         image.pixels.foreach_get(pixels)
-        pixels = pixels.reshape(h, w, image.channels)
-        x = (np.mod(centre[:, 0], 1) * (w - 1)).astype(int)
-        y = (np.mod(centre[:, 1], 1) * (h - 1)).astype(int)
-        luminance = pixels[y, x, :3] @ np.array([0.2126, 0.7152, 0.0722])
-        pick = (material_of == index) & (luminance < 0.22)
-        found.append(v[t[pick]])
-    return np.vstack(found) if found else np.zeros((0, 3, 3))
+        lum = pixels.reshape(h, w, 4)[:, :, :3] @ np.array((0.2126, 0.7152, 0.0722))
+        for axis in (0, 1):
+            lum = sum(np.roll(lum, k, axis) for k in range(-2, 3)) / 5
+
+        def dark(points):
+            x = (np.mod(points[:, 0], 1.0) * (w - 1)).astype(int)
+            y = (np.mod(points[:, 1], 1.0) * (h - 1)).astype(int)
+            return lum[y, x] < 0.22
+        return dark
+    return None
 
 def int_material(name):
     m = bpy.data.materials.get(name)
@@ -448,20 +440,76 @@ def move_and_remove(body, moves, remove):
         bm.free()
     body.data.update()
 
-def eye_point(centre, height, tris_):
-    """The driver's eye behind the wheel, 10 cm under the roof if there is one."""
-    seat = Vector(centre) + Vector((0, -0.36, 0))
-    fall = interior.ray((seat.x, seat.y, 10.0), (0, 0, -1), tris_)
-    if fall:
-        headroom = 10.0 - fall - seat.z  # negative or tiny on open cars
-        if headroom > 0.1:
-            height = min(height, headroom - 0.1)
-    return seat + Vector((0, 0, height))
+def body_data(objects):
+    """World-space triangles, corner UVs and material names of several objects."""
+    tris_, uvs, names = [], [], []
+    for o in objects:
+        mesh = o.data
+        mesh.calc_loop_triangles()
+        v, _, _ = arrays(o)
+        layer = mesh.uv_layers.active
+        for tri in mesh.loop_triangles:
+            tris_.append([v[i] for i in tri.vertices])
+            uvs.append([tuple(layer.data[i].uv) if layer else (0.0, 0.0) for i in tri.loops])
+            slot = o.material_slots[tri.material_index] if o.material_slots else None
+            names.append(slot.material.name if slot and slot.material else "")
+    return np.array(tris_), np.array(uvs), names
+
+def triangle_mesh(name, tris_, materials, index, uvs=None):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(p) for p in tris_.reshape(-1, 3)], [], [(i, i + 1, i + 2) for i in range(0, len(tris_) * 3, 3)])
+    for m in materials:
+        mesh.materials.append(m)
+    for polygon, i in zip(mesh.polygons, index):
+        polygon.material_index = i
+    if uvs is not None:
+        layer = mesh.uv_layers.new(name="UVMap")
+        for loop, uv in zip(layer.data, uvs.reshape(-1, 2)):
+            loop.uv = tuple(uv)
+    o = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(o)
+    weld(o)  # one vertex per point again, with hard edges kept
+    return o
+
+def glass_material():
+    m = bpy.data.materials.new("FP_Glass")
+    m.use_nodes = True
+    m.surface_render_method = "BLENDED"
+    shader = m.node_tree.nodes["Principled BSDF"]
+    shader.inputs["Base Color"].default_value = (0.35, 0.5, 0.55, 1.0)
+    shader.inputs["Roughness"].default_value = 0.1
+    shader.inputs["Alpha"].default_value = 0.14
+    return m
+
+def build_first_person(fp, path):
+    """On the loaded LOD0: replaces body and windows with the first-person
+    copies and saves only the new objects."""
+    for name in fp["replaces"]:
+        bpy.data.objects.remove(bpy.data.objects[name], do_unlink=True)
+    before = set(bpy.context.scene.objects)
+    names = sorted(set(fp["materials"]))
+    originals = [bpy.data.materials.get(n) or int_material("Int_Dark") for n in names]
+    data = fp["data"]
+    uvs = [bary @ fp["uvs"][i] for i, bary in data["kept"]]
+    body = np.array([bary @ fp["tris"][i] for i, bary in data["kept"]])
+    triangle_mesh("FP_Body", body, originals, [names.index(fp["materials"][i]) for i, _ in data["kept"]], np.array(uvs))
+    for name, part, material in (("FP_Dash", data["dash"], int_material("Int_Dark")),
+                                 ("FP_Lining", data["lining"], int_material("Int_Trim")),
+                                 ("FP_Glass", data["glass"], glass_material())):
+        if len(part):
+            triangle_mesh(name, part, [material], [0] * len(part))
+    build(data["parts"])
+    new = [o for o in bpy.context.scene.objects if o not in before]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in new:
+        o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, use_selection=True)
+    return sum(tris(o) for o in new)
 
 def add_interior(name, folder):
     """Fits or adds the interior. Returns a note, the triangles added to LOD0,
-    separate cockpit parts (or None), the driver's eye position and the things
-    that still need a hand."""
+    first-person data (or None), the driver's eye position and the things that
+    still need a hand."""
     objs = meshes()
     road = [o for o in objs if is_wheel(o)]
     middle = float(np.median([sum(b.x for b in bounds([o])) / 2 for o in road])) if road else 0.0
@@ -515,26 +563,23 @@ def add_interior(name, folder):
             note += " The model had no steering wheel: one was added."
         added = sum(map(interior.triangles, fit["parts"])) + sum(map(interior.triangles, made))
         return note, added, None, Vector(fit["eye"]), fit["problems"]
-    if glass:
-        screen = soup(glass)
-    else:
-        dark = [dark_triangles(o) for o in others]
-        screen = np.vstack(dark) if dark else np.zeros((0, 3, 3))
-    top = bounds(objs)[1].z
-    shift = np.array((middle, 0, 0))
-    screen = interior.windscreen(screen - shift, top) if len(screen) else None
-    if screen is None:
-        return "Closed body and no windscreen found: needs manual modelling. Not changed.", 0, None, None, []
-    style = interior.style_for(name)
+    # Painted windows: a first-person copy of the body and windows, cut open.
+    bodies = [o for o in others if "body" in o.name.lower()] or [max(others, key=tris)]
+    body_tris, uvs, materials = body_data(bodies)
+    panes = soup(glass) if glass else None
+    dark = None if glass else dark_sampler(max(bodies, key=tris))
+    if panes is None and dark is None:
+        return "Closed body with neither window panes nor a texture: needs manual modelling.", 0, None, None, []
     extra = "police" if "police" in name else ("taxi" if "taxi" in name else None)
-    parts = interior.cockpit(screen, style, extra)
-    for part in parts:
-        part.verts = [v + shift for v in part.verts]
-        part.origin = part.origin + shift
-    wheel = next(p for p in parts if p.name == "SteeringWheel")
-    eye = eye_point(wheel.origin, 0.3, soup(others + glass))
-    return (f"Painted windows on a closed body: added a separate first-person {style} cockpit file. Exterior unchanged.",
-            0, parts, eye, [])
+    data = interior.first_person(body_tris, uvs, panes, dark, middle, interior.style_for(name), extra)
+    if data is None:
+        return "Closed body and no windscreen found: needs manual modelling. Not changed.", 0, None, None, []
+    data["glass"] = panes if panes is not None else data["windows"]
+    fp = {"data": data, "tris": body_tris, "uvs": uvs, "materials": materials,
+          "replaces": [o.name for o in bodies + glass]}
+    note = (f"Painted windows: added a first-person file with this vehicle's own body cut open, see-through "
+            f"glass, lining and a fitted interior (wheel {data['radius'] * 200:.0f} cm). Third person unchanged.")
+    return note, sum(map(interior.triangles, data["parts"])), fp, Vector(data["eye"]), data["problems"]
 
 def render_cabin(path, eye):
     scene = bpy.context.scene
@@ -555,7 +600,9 @@ def render_cabin(path, eye):
     scene.cycles.device = "CPU"
     scene.cycles.samples = 12
     scene.render.resolution_x, scene.render.resolution_y = 480, 270
-    scene.render.film_transparent = True
+    scene.world = bpy.data.worlds.new("sky")  # so that windows show as openings
+    scene.world.color = (0.35, 0.55, 0.8)
+    scene.render.film_transparent = False
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
 
@@ -673,17 +720,11 @@ def process(model, work, out, reports):
                     row["processed_bytes"] = os.path.getsize(dest)
                     row["materials"] = f"{source['materials']} -> {result['materials']}"
                 if level == "LOD0" and (eye or cockpit):
+                    load(dest)
                     if cockpit:
-                        bpy.ops.wm.read_factory_settings(use_empty=True)
-                        build(cockpit)
-                        cab = os.path.join(target, f"{name}_Cockpit.glb")
-                        bpy.ops.export_scene.gltf(filepath=cab, export_format="GLB", export_yup=True)
-                        load(cab)
-                        row["cockpit_tris"] = sum(tris(o) for o in meshes())
-                        if row["cockpit_tris"] > 1500:
-                            errors.append("cockpit is over 1500 triangles")
-                    else:
-                        load(dest)
+                        row["first_person_tris"] = build_first_person(cockpit, os.path.join(target, f"{name}_FP.glb"))
+                        if row["first_person_tris"] > 60000:
+                            errors.append("first-person file is over 60000 triangles")
                     try:
                         render_cabin(os.path.join(reports, "Previews", f"{name}_CAB.png"), eye)
                     except Exception as e:
@@ -715,7 +756,7 @@ def process(model, work, out, reports):
     return row
 
 COLUMNS = ["file", "category", "status", "original_tris", "lod0_tris", "lod1_tris", "lod2_tris",
-           "original_bytes", "processed_bytes", "materials", "interior_tris", "cockpit_tris", "driver_eye", "interior", "mechanical", "problems"]
+           "original_bytes", "processed_bytes", "materials", "interior_tris", "first_person_tris", "driver_eye", "interior", "mechanical", "problems"]
 
 def write_reports(folder, rows, listing):
     with open(os.path.join(folder, "report.csv"), "w", newline="") as f:

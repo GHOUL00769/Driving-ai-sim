@@ -242,32 +242,6 @@ def find_steering_wheel(verts, tris, middle=0.0):
             extra.append(other)
     return c, r, np.concatenate(extra)
 
-def driver_eye(centre, solid, glass, prefer=0.24):
-    """A point behind the wheel with a clear view out through the windscreen.
-    Tries the natural seat position first, then moves forward and up or down,
-    because these stylised cabins seat the driver very close to the wheel."""
-    c = np.array(centre, float)
-    every = np.vstack((solid, glass)) if len(glass) else solid
-    for back in (0.36, 0.3, 0.24, 0.18, 0.12, 0.06):
-        for height in sorted((0.1, 0.13, 0.16, 0.19, 0.22, 0.25, 0.28), key=lambda h: abs(h - prefer)):
-            eye = c + np.array([0.0, -back, height])
-            clear = True
-            # Nothing pressed against the camera: roof, seat back or pillar.
-            for direction in ((0, 0, 1), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, -1)):
-                near = ray(eye, direction, every)
-                if near is not None and near < 0.035:
-                    clear = False
-            # The road ahead is visible from both sides of the top spoke.
-            for side in (-0.07, 0.07):
-                point = eye + np.array([side, 0, 0])
-                ahead = ray(point, (0, 1, -0.05), solid)
-                window = ray(point, (0, 1, -0.05), glass) if len(glass) else None
-                if ahead is not None and (window is None or ahead < window):
-                    clear = False
-            if clear:
-                return eye, True
-    return c + np.array([0.0, -0.18, 0.18]), False
-
 def find_driver_seat(verts, tris, middle=0.0):
     """The front left seat back: an upright cushion about half a metre wide."""
     best = None
@@ -280,7 +254,7 @@ def find_driver_seat(verts, tris, middle=0.0):
                 best = c
     return best
 
-def windscreen(tris, height):
+def windscreen(tris, height, painted=False):
     """The front window out of all glass (or dark painted) triangles: high up,
     looking forward, at the front end."""
     if not len(tris):
@@ -292,8 +266,16 @@ def windscreen(tris, height):
     pick = (n[:, 1] > 0.3) & (np.abs(n[:, 0]) < 0.6) & (n[:, 2] < 0.93) & (c[:, 2] > 0.45 * height) & (length > 1e-5)
     if not pick.any():
         return None
-    front = c[pick, 1].max()
-    pick &= c[:, 1] > front - 1.3
+    if painted:  # dark trim and grilles also face forward: take the biggest raked area
+        pick &= (n[:, 2] > 0.12) & (c[:, 2] > 0.55 * height)
+        if not pick.any():
+            return None
+        area = length * pick
+        front = max(c[pick, 1], key=lambda y: area[(c[:, 1] > y - 1.0) & (c[:, 1] <= y)].sum())
+        pick &= (c[:, 1] > front - 1.0) & (c[:, 1] <= front)
+    else:
+        front = c[pick, 1].max()
+        pick &= c[:, 1] > front - 1.3
     found = tris[pick]
     return found if np.ptp(found[:, :, 2]) > 0.15 and np.ptp(found[:, :, 0]) > 0.4 else None
 
@@ -325,7 +307,7 @@ def resize(parts, about, factor):
         part.verts = [about + (v - about) * factor for v in part.verts]
         part.origin = about + (part.origin - about) * factor
 
-def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style):
+def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style, find_seats=True, ceiling=None):
     """Fits a see-through cabin to a driver. verts/tris: the body without the
     steering wheel. Returns what to move, delete and add; nothing is changed here.
     The wheel keeps its own design: it is only resized and moved."""
@@ -337,9 +319,10 @@ def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style):
     base = float(np.percentile(screen[:, :, 2], 2)) if screen is not None else wz - 0.05
     pieces = boxes_of(verts, tris)
     # only the body shell and the glass count as a roof, not seats or trim
-    shell = np.vstack([verts[tris[ids]] for ids, _, _ in pieces if len(ids) > 400] + ([glass] if len(glass) else []))
+    shell = np.vstack([verts[tris[ids]] for ids, lo, hi in pieces if len(ids) > 400 or hi[1] - lo[1] > 2.0]
+                      + ([glass] if len(glass) else []) + [np.zeros((0, 3, 3))])
     roofs = [r for r in (headroom(wx, wy - d, max(base, wz), shell) for d in (0.35, 0.45)) if r]
-    roof = min(roofs) if roofs else None
+    roof = ceiling if ceiling else (min(roofs) if roofs else None)
     eye_z = base + 0.40
     if roof:
         eye_z = min(eye_z, roof - 0.08)
@@ -368,7 +351,7 @@ def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style):
     seats = [(ids, lo, hi) for ids, lo, hi in pieces
              if 0.36 < hi[0] - lo[0] < 1.9 and lo[0] - 0.05 <= wx <= hi[0] + 0.05 and len(ids) <= 400
              and wy - 1.1 < (lo[1] + hi[1]) / 2 < wy + 0.1 and hi[1] - lo[1] < 0.55 and hi[2] - lo[2] < 0.85
-             and hi[2] < (roof if roof else base + 0.9) + 0.05 and hi[2] > base - 0.25]
+             and hi[2] < (roof if roof else base + 0.9) + 0.05 and hi[2] > base - 0.25 and find_seats]
     backs = [q for q in seats if q[2][2] - q[1][2] > 0.2 and q[2][1] - q[1][1] < 0.34]
     back = max(backs, key=lambda q: q[2][1], default=None)
     floor_drop = ray((middle, new_y - 0.4, eye_z - 0.15), -UP, verts[tris])
@@ -503,61 +486,184 @@ STYLES = {  # wheel radius, dash depth, seat drop below the windscreen, seat mat
     "bus": (0.25, 0.30, 0.85, "Int_Seat", 1), "van": (0.20, 0.28, 0.68, "Int_Seat", 1),
 }
 
-def cockpit(screen_tris, style, extra=None):
-    """A first-person cab for a vehicle whose windows are painted on a closed body.
-    It is a separate file: the exterior is not touched."""
-    radius, depth, drop, seat, rows = STYLES[style]
-    v = screen_tris.reshape(-1, 3)
-    base_z, top_z = np.percentile(v[:, 2], 2), v[:, 2].max()
-    base_y = np.percentile(v[:, 1], 98)
-    top_y = v[v[:, 2] > top_z - 0.08, 1].max()
-    half = float(np.percentile(np.abs(v[:, 0]), 95))
-    floor = max(0.28, base_z - drop)
-    driver = -half * 0.5
-    wheel = np.array([driver, base_y - depth - 0.06, base_z - 0.04])
-    cab = Part("Cab")
-    cab.box((0, base_y - depth / 2, base_z - 0.12), (half * 1.94, depth, 0.16), "Int_Trim")
-    cab.box((0, base_y - depth / 2, base_z - 0.035), (half * 1.94, depth, 0.012), "Int_Dark")
-    cab.box((0, base_y - 0.08, (base_z + floor) / 2 - 0.1), (half * 1.8, 0.06, base_z - floor - 0.2), "Int_Dark")
-    back = wheel[1] - (1.55 if rows == 2 else 0.9)
-    cab.box((0, (base_y + back) / 2, floor - 0.02), (half * 1.94, base_y - back, 0.04), "Int_Dark")
-    for side in (-1, 1):
-        x = side * (half + 0.02)
-        cab.box((x, (base_y - 0.1 + back) / 2, (floor + base_z - 0.08) / 2), (0.05, base_y - 0.1 - back, base_z - 0.08 - floor), "Int_Trim")
-        cab.box((x - side * 0.07, wheel[1] - 0.15, base_z - 0.22), (0.1, 0.5, 0.05), "Int_Dark")  # armrest
-        cab.box((x - side * 0.032, wheel[1] - 0.05, base_z - 0.15), (0.025, 0.13, 0.03), "Int_Metal")  # handle
-        cab.bar((x, base_y, base_z), (side * half * 0.93, top_y, top_z), 0.07, "Int_Dark")  # pillar
-    cab.box((0, top_y - 0.03, top_z + 0.02), (half * 1.95, 0.12, 0.06), "Int_Dark")  # header
-    seat_y, seat_z = wheel[1] - 0.4, floor + 0.2
-    places = [(driver, seat_y), (-driver, seat_y)]
-    if rows == 2:
-        places += [(driver, seat_y - 0.85), (-driver, seat_y - 0.85)]
-    for x, y in places:
-        w = min(0.5, half * 0.8)
-        cab.box((x, y, seat_z - 0.05), (w, 0.46, 0.12), seat)
-        cab.box((x, y - 0.27, seat_z + 0.28), (w, 0.13, 0.58), seat)
-        cab.box((x, y - 0.3, seat_z + 0.66), (w * 0.5, 0.1, 0.16), seat)
-        cab.box((x, y, (seat_z + floor) / 2 - 0.05), (w * 0.7, 0.3, seat_z - floor - 0.1), "Int_Dark")
-    if style not in ("truck", "bus", "van"):
-        cab.box((0, seat_y + 0.22, floor + 0.08), (0.18, 0.75, 0.16), "Int_Trim")
-    if extra == "police":
-        cab.box((0.05, base_y - depth - 0.01, base_z - 0.09), (0.22, 0.04, 0.14), "Int_Dark")
-        flat(cab, np.array([0.05, base_y - depth - 0.032, base_z - 0.09]), -FORWARD, 0.19, 0.11, "Int_Mirror")
-    elif extra == "taxi":
-        cab.box((0.12, base_y - depth + 0.05, base_z + 0.01), (0.14, 0.08, 0.06), "Int_Dark")
-        flat(cab, np.array([0.12, base_y - depth + 0.008, base_z + 0.01]), -FORWARD, 0.1, 0.035, "Int_Amber")
+# ---- painted windows: a first-person copy of the vehicle's own body ---------
+
+def along_outline(i, bary, inside, removed):
+    """Splits a boundary triangle exactly where its edges cross the outline."""
+    odd = int(np.argmax(inside != (inside.sum() > 1)))  # the corner on its own
+    a, b, c = bary[odd], bary[(odd + 1) % 3], bary[(odd + 2) % 3]
+
+    def crossing(p, q):
+        low, high = 0.0, 1.0
+        for _ in range(5):
+            middle = (low + high) / 2
+            if removed(i, (p + (q - p) * middle)[None])[0] == inside[odd]:
+                low = middle
+            else:
+                high = middle
+        return p + (q - p) * (low + high) / 2
+    ab, ac = crossing(a, b), crossing(a, c)
+    alone = bool(inside[odd])
+    return [(i, np.array((a, ab, ac)), alone), (i, np.array((ab, b, c)), not alone), (i, np.array((ab, c, ac)), not alone)]
+
+def split(i, bary, tri, removed, samples, fine):
+    corners = bary @ tri
+    edge = max(np.linalg.norm(corners[k] - corners[(k + 1) % 3]) for k in range(3))
+    inside = removed(i, samples @ bary)
+    mixed = inside.any() and not inside.all()
+    if edge > fine and (mixed or edge > 0.3):
+        ab, bc, ca = (bary[0] + bary[1]) / 2, (bary[1] + bary[2]) / 2, (bary[2] + bary[0]) / 2
+        parts = [split(i, np.array(q), tri, removed, samples, fine)
+                 for q in ((bary[0], ab, ca), (ab, bary[1], bc), (ca, bc, bary[2]), (ab, bc, ca))]
+        if all(len(p) == 1 for p in parts) and len({p[0][2] for p in parts}) == 1:
+            return [(i, bary, parts[0][0][2])]  # nothing to separate here after all
+        return [q for p in parts for q in p]
+    if inside[:3].all() or not inside[:3].any():
+        return [(i, bary, bool(inside[:3].all()))]
+    return along_outline(i, bary, inside[:3], removed)
+
+def cut(tris, affected, removed, fine):
+    """Splits triangles until the window area can be separated from the rest.
+    affected(i) says whether triangle i can touch a window; removed(i, bary)
+    tells which of the points (rows of barycentric weights) lie in one.
+    Returns [(triangle index, 3x3 barycentric corners, is window)]."""
+    out = []
+    samples = np.array([(1, 0, 0), (0, 1, 0), (0, 0, 1), (.5, .5, 0), (0, .5, .5), (.5, 0, .5), (1 / 3, 1 / 3, 1 / 3)])
+    for i, tri in enumerate(tris):
+        if not affected(i):
+            out.append((i, np.eye(3), False))
+            continue
+        out += split(i, np.eye(3), tri, removed, samples, fine)
+    return out
+
+def first_person(tris, uvs, panes, dark, middle, style, extra=None):
+    """tris: the body's triangles (n,3,3); uvs: (n,3,2). panes: triangles of the
+    separate window meshes, or None when windows are only painted, in which case
+    dark(uv points) says which points of the texture are window.
+    Returns None without a windscreen."""
+    radius, depth, drop, seat_mat, rows = STYLES[style]
+    shift = np.array((middle, 0, 0))
+    top = float(tris[:, :, 2].max())
+    if panes is None:
+        grid = np.array([(a, b, 6 - a - b) for a in range(7) for b in range(7 - a)]) / 6
+        mostly = [dark(grid @ u).mean() > 0.6 for u in uvs]
+        screen = windscreen(tris[np.array(mostly)] - shift, top, painted=True) if any(mostly) else None
     else:
-        for i in range(3):  # radio and heater controls
-            cab.box((0.02 + i * 0.06, base_y - depth - 0.008, base_z - 0.12), (0.035, 0.02, 0.035), "Int_Metal")
-    column = Part("Steering_Column")
-    column.bar(wheel, (driver, base_y - depth + 0.08, base_z - 0.14), 0.045, "Int_Dark")
-    parts = [cab, column, steering_wheel(wheel, radius)]
-    parts += instruments((driver, base_y - depth + 0.02, base_z + 0.005), 0.3)
-    big = style in ("truck", "bus", "van")
-    parts.append(gear_selector((driver + 0.33 if big else 0.0, wheel[1] - 0.12, floor + (0.05 if big else 0.16))))
-    parts.append(handbrake((driver + 0.4 if big else 0.06, wheel[1] - 0.3, floor + (0.08 if big else 0.17))))
-    parts.append(mirror((0.0, top_y - 0.08, top_z - 0.1)))
-    return parts
+        screen = windscreen(panes - shift, top)
+    if screen is None:
+        return None
+    v = screen.reshape(-1, 3) + shift
+    base_z, top_z = float(np.percentile(v[:, 2], 2)), float(v[:, 2].max())
+    base_y = float(np.percentile(v[:, 1], 98))
+    top_y = float(v[v[:, 2] > top_z - 0.08, 1].max())
+    half = float(np.percentile(np.abs(v[:, 0] - middle), 95))
+    floor = max(float(tris[:, :, 2].min()) + 0.12, base_z - drop)
+
+    normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1), 1e-12)[:, None]
+    lows, highs = tris.min(1), tris.max(1)
+    if panes is not None:
+        # only the panes around the driver: a bus's rear windows stay painted
+        reach = panes[panes[:, :, 1].max(1) > base_y - 3.5]
+        plow, phigh = reach.min(1), reach.max(1)
+        near = {}
+
+        def affected(i):
+            near[i] = reach[((plow <= highs[i] + 0.15) & (phigh >= lows[i] - 0.15)).all(1)]
+            return len(near[i]) > 0
+
+        def removed(i, bary):
+            n, out = normals[i], []
+            for point in bary @ tris[i]:
+                hit = ray(point - n * 0.02, n, near[i])  # a pane just in front of it
+                out.append(hit is not None and hit < 0.14)
+            return np.array(out)
+        pieces = cut(tris, affected, removed, 0.06)
+    else:
+        belt, back = base_z - 0.04, base_y - 3.2
+
+        def affected(i):
+            return highs[i, 2] > belt and highs[i, 1] > back
+
+        def removed(i, bary):
+            p = bary @ tris[i]
+            return dark(bary @ uvs[i]) & (p[:, 2] > belt) & (p[:, 1] > back)
+        pieces = cut(tris, affected, removed, 0.05)
+
+    kept, windows = [], []
+    for i, bary, is_window in pieces:
+        if is_window:
+            if panes is None:
+                windows.append(bary @ tris[i])
+        else:
+            kept.append((i, bary))
+    under = []
+    if panes is not None:  # body paint lying under the glass is inside the cab: it is the dash
+        def below(i, bary):
+            p = bary @ tris[i]
+            return np.array([normals[i, 2] > 0.15 and q[1] > base_y - 2.2 and base_z - 0.4 < q[2] < base_z + 0.2
+                             and ((q[1] < base_y - 0.1 and abs(q[0] - middle) < half + 0.2)  # behind the screen's foot
+                                  or (ray(q + UP * 0.02, UP, reach) or 9) < 0.9) for q in p])
+        samples = np.array([(1, 0, 0), (0, 1, 0), (0, 0, 1), (.5, .5, 0), (0, .5, .5), (.5, 0, .5), (1 / 3, 1 / 3, 1 / 3)])
+        outside = []
+        for i, bary in kept:
+            for j, piece, is_under in split(i, bary, tris[i], below, samples, 0.08):
+                (under if is_under else outside).append((j, piece))
+        kept = outside
+    body = np.array([bary @ tris[i] for i, bary in kept + under])
+    glass = panes if panes is not None else np.array(windows).reshape(-1, 3, 3)
+
+    flat_verts = body.reshape(-1, 3)
+    index = np.arange(len(flat_verts)).reshape(-1, 3)
+    wheel = (middle - half * 0.46, base_y - 0.28, base_z - 0.04)
+    # the roof from above: looking up from inside would meet the sloping windscreen
+    falls = [ray((wheel[0], wheel[1] - d, 20.0), -UP, tris) for d in (0.45, 0.6, 0.75)]
+    ceiling = max((20.0 - f for f in falls if f), default=top) - 0.06
+    ceiling = min(ceiling, base_z + 0.72 * (top_z - base_z) + 0.08)  # eye well inside the glass
+    fit = refit_cabin(flat_verts, index, glass, wheel, radius, middle, style, find_seats=False, ceiling=ceiling)
+    wx, wy, wz = fit["centre"]
+    eye = fit["eye"]
+    r = fit["radius"]
+    parts = fit["parts"] + [steering_wheel(fit["centre"], r)]
+    walls = []
+    for side in (-1, 1):
+        hit = ray((middle, eye[1] + 0.1, base_z - 0.12), (side, 0, 0), body)
+        walls.append(min(hit if hit else half + 0.1, half + 0.3) - 0.02)
+    left, right = middle - walls[0], middle + walls[1]
+    centre_x, width = (left + right) / 2, right - left
+    rear = eye[1] - (1.25 if rows == 2 else 0.6)
+    front = max(wy + 0.24, base_y - 0.02)
+    cab = Part("Cab")
+    cab.box((centre_x, (front + wy + 0.14) / 2, base_z - 0.035), (width * 0.97, front - wy - 0.14, 0.04), "Int_Dark")  # dash top
+    cab.box((centre_x, (front + rear) / 2, floor - 0.02), (width, front - rear, 0.04), "Int_Dark")
+    cab.box((centre_x, rear - 0.03, (floor + base_z) / 2 - 0.03), (width, 0.05, base_z - floor - 0.06), "Int_Trim")
+    for x, side in ((left, -1), (right, 1)):
+        cab.box((x, (front - 0.15 + rear) / 2, (floor + base_z - 0.06) / 2), (0.04, front - 0.15 - rear, base_z - 0.06 - floor), "Int_Trim")
+        cab.box((x - side * 0.06, eye[1] + 0.2, base_z - 0.2), (0.09, 0.45, 0.04), "Int_Dark")  # armrest
+    seats = [wx, 2 * middle - wx]
+    for x in seats:  # the cushions from the fit stand on the floor
+        legs = base_z - 0.305 - floor
+        if legs > 0.04:
+            cab.box((x, eye[1] + 0.06, floor + legs / 2), (0.34, 0.3, legs), "Int_Dark")
+    if rows == 2 and base_z - floor > 0.3:  # a rear bench
+        cab.box((centre_x, rear + 0.3, base_z - 0.3), (width * 0.85, 0.42, 0.1), seat_mat)
+        cab.box((centre_x, rear + 0.08, base_z - 0.08), (width * 0.85, 0.11, 0.4), seat_mat)
+    if extra == "police":
+        cab.box((middle + 0.05, wy + 0.16, base_z - 0.02), (0.2, 0.04, 0.12), "Int_Dark")
+        flat(cab, np.array([middle + 0.05, wy + 0.137, base_z - 0.02]), -FORWARD, 0.17, 0.09, "Int_Mirror")
+    elif extra == "taxi":
+        cab.box((middle + 0.1, wy + 0.18, base_z - 0.02), (0.14, 0.08, 0.06), "Int_Dark")
+        flat(cab, np.array([middle + 0.1, wy + 0.138, base_z - 0.02]), -FORWARD, 0.1, 0.035, "Int_Amber")
+    parts.append(cab)
+
+    # the inside of the shell, so that roof, pillars and doors are solid from within
+    inner = ((body[:, :, 1].max(1) > rear - 0.4) & (body[:, :, 1].min(1) < front + 0.05) & (body[:, :, 2].max(1) > floor))
+    lining = []
+    for tri in body[inner]:
+        n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+        lining.append((tri - unit(n) * 0.004)[::-1])
+    return {"kept": kept, "dash": np.array([bary @ tris[i] for i, bary in under]).reshape(-1, 3, 3), "windows": windows, "lining": np.array(lining).reshape(-1, 3, 3), "parts": parts,
+            "eye": eye, "radius": r, "problems": fit["problems"]}
 
 def two_wheeler(handlebar_tris):
     """A small speedometer pod on the handlebars."""
