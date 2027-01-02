@@ -78,16 +78,18 @@ def lettering(part, text, centre, normal, height, material="Int_White"):
             flat(part, c + u * x * w / 2 + v * y * height / 2 + n * 0.0005, n,
                  w if flat_ else t, height / 2 if upright else t, material)
 
-def instruments(centre, width):
-    """Speedometer, fuel gauge, gear display and warning lamps, facing the driver."""
-    normal = unit(np.array([0, -1.0, 0.25]))
+def instruments(centre, width, normal=None, full=True):
+    """Speedometer, fuel gauge, gear display and warning lamps, facing the driver.
+    full=False gives a speed dial only, as on a bicycle computer."""
+    normal = unit(np.array((0, -1.0, 0.25) if normal is None else normal, float))
     u, v, n = facing(normal)
     c = np.array(centre, float)
     k = width / 0.34
     pod = Part("Instrument_Cluster")
-    pod.box(c - n * 0.025 * k, (width, 0.05 * k, 0.15 * k), "Int_Dark", (u, -n, v))
+    pod.box(c - n * 0.025 * k, (width if full else 0.15 * k, 0.05 * k, 0.15 * k), "Int_Dark", (u, -n, v))
     needles = []
-    for name, dx, radius in (("Needle_Speed", -0.07, 0.062), ("Needle_Fuel", 0.075, 0.042)):
+    for name, dx, radius in ((("Needle_Speed", -0.07, 0.062), ("Needle_Fuel", 0.075, 0.042)) if full
+                             else (("Needle_Speed", 0.0, 0.062),)):
         d = c + u * dx * k + n * 0.002
         disc(pod, d, n, radius * k, "Int_Trim", 16)
         at = lambda t, r: d + (u * math.cos(math.radians(t)) + v * math.sin(math.radians(t))) * r * k + n * 0.0015
@@ -110,6 +112,8 @@ def instruments(centre, width):
         if np.cross(needle.verts[1] - needle.verts[0], needle.verts[2] - needle.verts[0]) @ n < 0:
             needle.faces[0] = (needle.faces[0][0][::-1], "Int_Red")
         needles.append(needle)
+    if not full:
+        return [pod] + needles
     g = c + u * 0.006 * k + v * 0.042 * k + n * 0.002
     flat(pod, g, n, 0.03 * k, 0.04 * k, "Int_Trim")
     # The gear readout is its own piece: the game replaces it with the real gear.
@@ -673,17 +677,72 @@ def first_person(tris, uvs, panes, dark, middle, style, extra=None):
     return {"kept": kept, "dash": np.array([bary @ tris[i] for i, bary in under]).reshape(-1, 3, 3), "windows": np.array(windows).reshape(-1, 3, 3), "lining": np.array(lining).reshape(-1, 3, 3), "parts": parts,
             "eye": eye, "radius": r, "problems": fit["problems"]}
 
-def two_wheeler(handlebar_tris):
-    """A small speedometer pod on the handlebars."""
-    v = handlebar_tris.reshape(-1, 3)
-    top = v[v[:, 2] > v[:, 2].max() - 0.2]
-    middle = top[np.abs(top[:, 0]) < 0.1]
-    y = middle[:, 1].mean() if len(middle) else top[:, 1].mean()
-    z = middle[:, 2].max() if len(middle) else v[:, 2].max() - 0.15
-    parts = instruments((0.0, y - 0.04, z + 0.06), 0.17)
-    for part in parts:  # the cluster looks up at a standing or seated rider
+def surface_points(tris, steps=12):
+    """Points spread over every triangle, for finding the nearest surface."""
+    grid = np.array([(a, b, steps - a - b) for a in range(steps + 1) for b in range(steps + 1 - a)]) / steps
+    return (grid @ tris).reshape(-1, 3)
+
+def side_mirror(mount, side, eye):
+    """A mirror on a short stalk, turned towards the rider."""
+    part = Part("Side_Mirror_" + ("L" if side < 0 else "R"))
+    head = mount + np.array((side * 0.1, -0.02, 0.04))
+    n = unit(eye - head)
+    u, v, _ = facing(n)
+    part.bar(mount, head - n * 0.015, 0.016, "Int_Dark")
+    part.box(head, (0.12, 0.025, 0.085), "Int_Dark", (u, -n, v))
+    flat(part, head + n * 0.014, n, 0.104, 0.07, "Int_Mirror")
+    return part
+
+def handlebar_cockpit(name, bar_tris, body_tris):
+    """What a rider needs on top of the modelled handlebars. Returns the parts
+    that turn with the bars, the parts fixed to the body, and the rider's eye."""
+    v = surface_points(bar_tris)
+    half = float(np.abs(v[:, 0]).max())
+    grips = v[np.abs(v[:, 0]) > 0.85 * half]
+    by, bz = float(np.median(grips[:, 1])), float(np.median(grips[:, 2]))
+    eye = np.array((0.0, by - 0.48, bz + 0.40))
+    # the top of the headlamp or clamp between the grips, where a cluster sits
+    middle = v[(np.abs(v[:, 0]) < 0.08) & (np.abs(v[:, 1] - by) < 0.18) & (v[:, 2] < bz + 0.16)]
+    top = float(middle[:, 2].max()) if len(middle) else bz
+    y = float(middle[middle[:, 2] > top - 0.02, 1].mean()) if len(middle) else by
+    bicycle = "bike" in name and "motor" not in name
+    width = 0.11 if bicycle else 0.17 if re.search("e-scooter|tuk", name) else 0.19
+    centre = np.array((0.0, y, top + (0.036 if bicycle else 0.075 * width / 0.34 + 0.004)))
+    on_bar = instruments(centre, width, eye - centre, full=not bicycle)
+    for part in on_bar:
         part.name = "Bike_" + part.name
-    return parts
+    fixed = []
+    if "tuk" in name:  # the only one modelled without levers and mirrors
+        for side, label in ((-1, "Clutch"), (1, "Brake")):
+            lever = Part(label + "_Lever")
+            pivot = np.array((side * (half - 0.16), by + 0.02, bz))
+            bend = pivot + np.array((side * 0.02, 0.055, 0.0))
+            lever.bar(pivot, bend, 0.022, "Int_Metal")
+            lever.bar(bend, np.array((side * (half - 0.02), by + 0.065, bz - 0.005)), 0.014, "Int_Metal")
+            on_bar.append(lever)
+        frame = surface_points(body_tris, 20)
+        for side in (-1, 1):
+            want = np.array((side * 0.42, by + 0.2, bz + 0.26))
+            mount = frame[np.argmin(((frame - want) ** 2).sum(1))]
+            fixed.append(side_mirror(mount, side, eye))
+    return on_bar, fixed, eye
+
+def racer_cockpit(name, wheel_tris, body_tris):
+    """A display for an open single-seater: on the wheel of the race car (it
+    turns with it), above the nose of the dragster."""
+    v = surface_points(wheel_tris)
+    rim = v[np.abs(v[:, 0] - v[:, 0].mean()) > 0.8 * np.abs(v[:, 0] - v[:, 0].mean()).max()]
+    middle = (v.max(0) + v.min(0)) / 2
+    eye = np.array((middle[0], float(rim[:, 1].min()) - 0.45, float(rim[:, 2].mean()) + 0.30))
+    if "race" in name:
+        centre = np.array((middle[0], v[:, 1].min() - 0.012, float(rim[:, 2].mean()) + 0.02))
+        return instruments(centre, 0.15, eye - centre), [], eye
+    centre = np.array((middle[0], v[:, 1].max() + 0.08, v[:, 2].max() + 0.07))
+    parts = instruments(centre, 0.17, eye - centre)
+    below = ray(centre, -UP, body_tris)
+    stem = Part("Cluster_Stem")
+    stem.bar(centre - UP * 0.02 + FORWARD * 0.03, centre + FORWARD * 0.03 - UP * (below or 0.25), 0.02, "Int_Dark")
+    return [], parts + [stem], eye
 
 def style_for(name):
     if "bus" in name and "microbus" not in name:

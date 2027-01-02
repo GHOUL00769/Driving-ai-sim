@@ -535,18 +535,20 @@ def add_interior(name, folder):
     objs = meshes()
     road = [o for o in objs if is_wheel(o)]
     middle = float(np.median([sum(b.x for b in bounds([o])) / 2 for o in road])) if road else 0.0
-    steering = next((o for o in objs if "steering" in o.name.lower()), None)
-    if re.search(r"motorcycle|moped|^scooter", name):
+    steering = next((o for o in objs if "steering" in o.name.lower() or "handlebar" in o.name.lower()), None)
+    racer = bool(re.search(r"race-car|dragster", name))
+    if racer or folder == "Motorcycles" or re.search(r"motorcycle|moped|bike|scooter|tuk-tuk", name):
         if steering is None:
-            return "Two-wheeler without a separate handlebar object: not changed.", 0, None, None, []
-        parts = interior.two_wheeler(soup([steering]))
-        build(parts, steering)
-        return ("Added a small speedometer and fuel cluster to the handlebars.",
-                sum(map(interior.triangles, parts)), None, None, [])
-    if folder == "Motorcycles" or re.search(r"bike|scooter|tuk-tuk", name):
-        return "Handlebar vehicle: nothing needed or no safe position. Not changed.", 0, None, None, []
-    if re.search(r"race-car|dragster", name):
-        return "Open single-seat racer: left as modelled.", 0, None, None, []
+            return "No separate handlebar or wheel object: not changed.", 0, None, None, ["no handlebar or wheel object"]
+        body = soup([o for o in objs if o is not steering and o not in road])
+        fit = interior.racer_cockpit if racer else interior.handlebar_cockpit
+        turning, fixed, eye = fit(name, soup([steering]), body)
+        build(turning, steering)
+        build(fixed)
+        added = sum(map(interior.triangles, turning + fixed))
+        note = "Added " + ", ".join(sorted({p.name.replace("Bike_", "").replace("_", " ").lower()
+                                            for p in turning + fixed})) + "."
+        return note, added, None, Vector(eye), []
     glass = [o for o in objs if "window" in o.name.lower()
              or any(s.material and "glass" in s.material.name.lower() for s in o.material_slots)]
     see_through = any(s.material and (getattr(s.material, "surface_render_method", "") == "BLENDED")
