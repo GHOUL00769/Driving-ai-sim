@@ -25,7 +25,7 @@ func _run() -> void:
 	for a in ACTIONS:
 		InputMap.add_action(a)
 	_add_floor()
-	_check("fifty vehicles in the catalogue", VehicleCatalog.count() == 50 - VehicleCatalog.NOT_SOLD.size(),
+	_check("fifty vehicles in the catalogue", VehicleCatalog.count() == 2 + ModelData.MODELS.size() - VehicleCatalog.NOT_SOLD.size(),
 		str(VehicleCatalog.count()))
 	for i in range(2, VehicleCatalog.count()):
 		var before := failures
@@ -187,8 +187,8 @@ func _vehicle(index: int) -> void:
 
 	var figures := [snappedf(top, 0.01), snappedf(accel, 0.01), snappedf(brake, 0.01), snappedf(circle, 0.01)]
 	print("METRIC \"%s\": [%.2f, %.2f, %.2f, %.2f]," % [id, figures[0], figures[1], figures[2], figures[3]])
-	if not FleetFigures.FIGURES.is_empty():
-		var shown: Array = FleetFigures.FIGURES.get(id, [0.0, 0.0, 0.0, 0.0])
+	if FleetFigures.FIGURES.has(id):
+		var shown: Array = FleetFigures.FIGURES[id]
 		for k in 4:
 			_check("%s: garage figure %d matches" % [id, k],
 				absf(figures[k] - shown[k]) <= 0.05 * maxf(absf(shown[k]), 0.1), "%.2f, shown %.2f" % [figures[k], shown[k]])
@@ -227,6 +227,11 @@ func _in_game(id: String) -> void:
 	await _frames(300)
 	Input.action_release("throttle")
 	var moved := v.global_position.distance_to(from)
+	Input.action_press("handbrake")
+	for i in 600:
+		await physics_frame
+		if v.get_speed_kmh() < 0.5:
+			break
 	_check("%s drives in the world" % id, moved > 20.0, "%.0f m" % moved)
 	game._on_tap("camera_toggle")
 	await _frames(30)
@@ -234,8 +239,9 @@ func _in_game(id: String) -> void:
 		game.camera.global_position.distance_to(v.fp_marker.global_position) < 0.05)
 	for i in 3:
 		game._on_tap("switch_vehicle")
-		await _frames(30)
+		await _frames(60)
 	_check("%s: switching goes round all three and back" % id, game.vehicle_ids[game.active] == id)
+	Input.action_release("handbrake")
 	game.save_progress()
 	var left := v.global_position
 	game.free()

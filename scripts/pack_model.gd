@@ -42,6 +42,23 @@ func _init(ident: String) -> void:
 			if w.pos.z < front.pos.z:
 				front = w
 		_bar_axis = (_bar_pivot - front.pos).normalized()
+	_centre()
+
+
+## Some models have their origin off to one side (an open hatch or awning
+## counted as width), so the vehicle is centred between its wheels instead.
+func _centre() -> void:
+	var off := 0.0
+	for w in wheels:
+		off += w.pos.x / wheels.size()
+	if absf(off) < 0.02:
+		return
+	_scene.position.x = -off
+	box.position.x -= off
+	eye.x -= off
+	display.x -= off
+	for w in wheels:
+		w.pos.x -= off
 
 
 func _scan(node: Node, parent: Transform3D, in_wheel: bool) -> void:
@@ -100,6 +117,7 @@ func set_first_person(on: bool) -> void:
 		return
 	if on and _first == null:
 		_first = (load(path(id, true)) as PackedScene).instantiate()
+		_first.position = _scene.position
 		add_child(_first)
 		var count := _steering.size()
 		_collect_steering(_first)
