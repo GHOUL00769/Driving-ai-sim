@@ -25,7 +25,7 @@ Models of 1,500 triangles or fewer keep full geometry in every LOD.
   mirror and handles, and the modelled steering wheel becomes a `SteeringWheel` object.
 - Painted windows on a closed body: `<name>_FP.glb` holds a copy of the body and windows cut open, with lining and interior. In first person, show it instead of the vehicle's body and window nodes.
   Show it (and hide the exterior) only in the first-person camera.
-- Motorcycles, moped and scooter get a small handlebar cluster.
+- Handlebar vehicles get gauges placed for the rider (the tuk-tuk also mirrors and levers); the race car and dragster get a driver display.
 - LOD1 and LOD2 get no interior additions.
 - `driver_eye` in the report is a suggested first-person camera position (Godot axes).
   Check it in the game; low roofs leave little headroom.

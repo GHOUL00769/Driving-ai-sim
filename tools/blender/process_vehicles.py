@@ -734,6 +734,10 @@ def process(model, work, out, reports):
                 row["interior"], added, cockpit, eye, unfinished = add_interior(name, folder)
                 problems.extend(unfinished)
                 row["interior_tris"] = added
+                if added and re.search(r"bike|scooter|moped|tuk-tuk|race-car|dragster", name):
+                    # a display on top of the handlebars may be the highest point
+                    now = stats()["size_m"]
+                    baked = dict(baked, size_m=[max(a, min(b, a + 0.12)) for a, b in zip(baked["size_m"], now)])
                 if eye:  # in Godot axes: x right, y up, z back
                     row["driver_eye"] = f"{eye.x:.2f} {eye.z:.2f} {-eye.y:.2f}"
             dest = os.path.join(target, f"{name}_{level}.glb")
