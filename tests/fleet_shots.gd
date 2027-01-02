@@ -99,4 +99,6 @@ func _stage() -> void:
 	for n in 40:
 		for x in [-2.5, 2.5]:
 			k.box(Vector3(x, 0.005, 20.0 - n * 5.0), Vector3(0.15, 0.01, 2.5), Color(0.85, 0.85, 0.8))
-	k.add_to(root, MeshKit.material(0.9))
+	var road := Node3D.new()
+	root.add_child(road)
+	k.add_to(road, MeshKit.material(0.9))
