@@ -270,6 +270,10 @@ func _instruments(id: String) -> void:
 		off < 0.8 and to_eye.length() > 0.2 and to_eye.length() < 1.6,
 		"%.0f degrees off, %.2f m" % [rad_to_deg(off), to_eye.length()])
 	_check("%s: the panel faces the driver" % id, panel.global_basis.z.dot(to_eye.normalized()) > 0.9)
+	if v is Car:
+		var hidden := GaugeCluster.wheel_excess(v.pack.steering_wheels(), v.pack, v.pack.eye, panel)
+		_check("%s: the steering wheel does not cover the panel" % id, hidden < 0.01,
+			"%.3f m of rim in the way" % hidden)
 	var still := not v.find_children("*Needle_*", "MeshInstance3D", true, false).any(
 		func(n: Node) -> bool: return n.visible)
 	_check("%s: no motionless needles are left showing" % id, still)

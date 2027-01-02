@@ -9,6 +9,10 @@ const LAYOUTS := {"car": "car", "suv": "car", "classic": "classic", "sport": "sp
 	"race": "race", "van": "truck", "truck": "truck", "bus": "bus", "moto": "moto",
 	"scooter": "scooter"}
 
+## A panel never looks narrower than this from the seat (width over distance).
+const MIN_SPREAD := 0.42
+const MAX_DROP := 0.25      # the furthest a steering wheel is lowered, metres
+
 var layout := "car"
 var dial_max := 140.0
 var speed := 0.0            # km/h shown by needle and figures
@@ -55,6 +59,41 @@ func face_toward(at: Vector3, toward: Vector3) -> void:
 	var out := (toward - at).normalized()
 	var right := Vector3.UP.cross(out).normalized()
 	transform = Transform3D(Basis(right, out.cross(right), out), at)
+
+
+## How far `wheels` must come down for their rims to stop covering `panel` as
+## seen from `eye`. Everything is measured in `frame`'s space.
+static func wheel_excess(wheels: Array, frame: Node3D, eye: Vector3, panel: GaugeCluster) -> float:
+	var to_frame := frame.global_transform.affine_inverse()
+	var shown := to_frame * panel.global_transform
+	var half: float = (panel._quad.mesh as QuadMesh).size.y * 0.5
+	var bottom := shown * Vector3(0.0, -half, 0.0)
+	# The slope of the sight line to the panel's lower edge.
+	var slope := (bottom.y - eye.y) / Vector2(bottom.x - eye.x, bottom.z - eye.z).length()
+	var excess := 0.0
+	for wheel: Node3D in wheels:
+		var meshes: Array = wheel.find_children("*", "MeshInstance3D", true, false)
+		if wheel is MeshInstance3D:
+			meshes.append(wheel)
+		for mesh: MeshInstance3D in meshes:
+			var place := to_frame * mesh.global_transform
+			for point in mesh.mesh.get_faces():
+				var p := place * point
+				var reach := Vector2(p.x - eye.x, p.z - eye.z).length()
+				excess = maxf(excess, p.y - (eye.y + slope * reach))
+	return excess
+
+
+## Lowers the wheels, and any columns with them, until the panel reads clear
+## above the rim. Returns how far they moved.
+static func clear_wheel(wheels: Array, columns: Array, frame: Node3D, eye: Vector3,
+		panel: GaugeCluster) -> float:
+	var drop := minf(wheel_excess(wheels, frame, eye, panel), MAX_DROP)
+	if drop > 0.0:
+		var down := frame.global_basis.y.normalized() * -drop
+		for node: Node3D in wheels + columns:
+			node.global_position += down
+	return drop
 
 
 func show_state(kmh: float, level: float, gear_label: String, lit: Dictionary) -> void:

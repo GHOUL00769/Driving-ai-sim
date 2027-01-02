@@ -250,6 +250,7 @@ func _build_cluster() -> void:
 		cluster = GaugeCluster.new("car", gearbox.config.top_kmh, 0.27)
 		_model.add_child(cluster)
 		cluster.face_toward(Vector3(-0.38, 0.16, -0.60), Vector3(-0.38, 0.52, 0.14))
+		GaugeCluster.clear_wheel([_model.steering_wheel], [], self, fp_marker.position, cluster)
 		_model.needle.visible = false
 
 

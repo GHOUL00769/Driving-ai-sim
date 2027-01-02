@@ -33,6 +33,8 @@ func _init(ident: String) -> void:
 		if entry.id == ident:
 			info = entry
 	eye = Vector3(info.eye[0], info.eye[1], info.eye[2])
+	if id == "1970s-pickup-truck":
+		eye.z = -0.10    # the fitted eye sat just behind the cab's rear window
 	_scene = (load(path(id)) as PackedScene).instantiate()
 	add_child(_scene)
 	_scan(_scene, Transform3D.IDENTITY, false)
@@ -122,13 +124,21 @@ func build_cluster(kind: String, top_kmh: float) -> GaugeCluster:
 			node.visible = false
 	var parent: Node3D = pod.get_parent()
 	var bounds: AABB = pod.transform * pod.get_aabb()
-	var cluster := GaugeCluster.new(kind, top_kmh, bounds.size.x * 1.12)
-	parent.add_child(cluster)
 	var seat: Vector3 = parent.global_transform.affine_inverse() * (global_transform * eye)
 	var centre := bounds.get_center()
+	var width := maxf(bounds.size.x * 1.12, centre.distance_to(seat) * GaugeCluster.MIN_SPREAD)
+	var cluster := GaugeCluster.new(kind, top_kmh, width)
+	parent.add_child(cluster)
 	# Just proud of the old pod's face, on the side the driver sits.
 	cluster.face_toward(centre + (seat - centre).normalized() * bounds.size.x * 0.11, seat)
+	if not _steering.is_empty():
+		GaugeCluster.clear_wheel(steering_wheels(), find_children("*Steering_Column*", "Node3D", true, false),
+			self, eye, cluster)
 	return cluster
+
+
+func steering_wheels() -> Array:
+	return _steering.map(func(entry: Array) -> Node3D: return entry[0])
 
 
 func set_first_person(on: bool) -> void:

@@ -322,7 +322,7 @@ func _build_cluster() -> void:
 	if pack != null:
 		cluster = pack.build_cluster(spec.kind, gearbox.config.top_kmh)
 	else:
-		cluster = GaugeCluster.new("moto", gearbox.config.top_kmh, 0.2)
+		cluster = GaugeCluster.new("moto", gearbox.config.top_kmh, 0.26)
 		_model.add_child(cluster)
 		cluster.face_toward(Vector3(0.0, 1.09, -0.49), Vector3(0.0, 1.42, 0.14))
 
