@@ -507,6 +507,19 @@ def build_first_person(fp, path):
     print("DBG uv", u.min(0), u.max(0), "area body", area(body), "glass", area(data["glass"]),
           "glass low/high", data["glass"].reshape(-1, 3).min(0), data["glass"].reshape(-1, 3).max(0))
     build(data["parts"])
+    bpy.context.view_layer.update()
+    eye, t36 = Vector(data["eye"]), math.tan(math.radians(36))
+    for px, py in ((240, 103), (265, 106), (60, 100), (160, 60)):
+        d = Vector((0, 0.986, -0.168)) + Vector((1, 0, 0)) * ((px - 160) / 90 * t36) + Vector((0, 0.168, 0.986)) * ((90 - py) / 90 * t36)
+        d.normalize()
+        at, hits = eye, []
+        for _ in range(4):
+            ok, point, normal, _i, obj, _m = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), at, d)
+            if not ok:
+                break
+            hits.append((obj.name, tuple(round(v, 2) for v in point), "front" if normal.dot(d) < 0 else "back"))
+            at = point + d * 0.003
+        print("DBG ray", px, py, hits)
     new = [o for o in bpy.context.scene.objects if o not in before]
     bpy.ops.object.select_all(action="DESELECT")
     for o in new:
