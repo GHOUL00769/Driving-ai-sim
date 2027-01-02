@@ -307,7 +307,7 @@ def resize(parts, about, factor):
         part.verts = [about + (v - about) * factor for v in part.verts]
         part.origin = about + (part.origin - about) * factor
 
-def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style, find_seats=True, ceiling=None):
+def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style, find_seats=True, ceiling=None, base=None):
     """Fits a see-through cabin to a driver. verts/tris: the body without the
     steering wheel. Returns what to move, delete and add; nothing is changed here.
     The wheel keeps its own design: it is only resized and moved."""
@@ -316,7 +316,8 @@ def refit_cabin(verts, tris, glass, wheel, old_radius, middle, style, find_seats
     big = style in ("truck", "bus", "van")
     problems, parts, moves = [], [], []
     screen = windscreen(glass - np.array((middle, 0, 0)), float(verts[:, 2].max())) if len(glass) else None
-    base = float(np.percentile(screen[:, :, 2], 2)) if screen is not None else wz - 0.05
+    if base is None:
+        base = float(np.percentile(screen[:, :, 2], 2)) if screen is not None else wz - 0.05
     pieces = boxes_of(verts, tris)
     # only the body shell and the glass count as a roof, not seats or trim
     shell = np.vstack([verts[tris[ids]] for ids, lo, hi in pieces if len(ids) > 400 or hi[1] - lo[1] > 2.0]
@@ -581,9 +582,15 @@ def first_person(tris, uvs, panes, dark, middle, style, extra=None):
         pieces = cut(tris, affected, removed, 0.06)
     else:
         belt, back = base_z - 0.04, base_y - 3.2
+        # the body's half width, from its large panels: mirrors stick out beyond
+        large = np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1) > 0.2
+        wide = float(np.abs(tris[large, :, 0] - middle).max()) if large.any() else half + 0.2
 
         def affected(i):
-            return highs[i, 2] > belt and highs[i, 1] > back
+            # flat roofs and bonnets are never windows, whatever their art
+            return (highs[i, 2] > belt and highs[i, 1] > back and abs(normals[i, 2]) < 0.93
+                    and lows[i, 2] < top_z - 0.02  # nor is anything above the glass
+                    and abs(tris[i, :, 0].mean() - middle) < wide + 0.04)  # or the wing mirrors
 
         def removed(i, bary):
             p = bary @ tris[i]
@@ -620,7 +627,8 @@ def first_person(tris, uvs, panes, dark, middle, style, extra=None):
     falls = [ray((wheel[0], wheel[1] - d, 20.0), -UP, tris) for d in (0.45, 0.6, 0.75)]
     ceiling = max((20.0 - f for f in falls if f), default=top) - 0.06
     ceiling = min(ceiling, base_z + 0.72 * (top_z - base_z) + 0.08)  # eye well inside the glass
-    fit = refit_cabin(flat_verts, index, glass, wheel, radius, middle, style, find_seats=False, ceiling=ceiling)
+    fit = refit_cabin(flat_verts, index, glass, wheel, radius, middle, style, find_seats=False, ceiling=ceiling,
+                      base=base_z if panes is None else None)  # a few cut pieces would mislead
     wx, wy, wz = fit["centre"]
     eye = fit["eye"]
     r = fit["radius"]
