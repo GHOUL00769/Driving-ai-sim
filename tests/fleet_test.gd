@@ -302,11 +302,12 @@ func _instruments(id: String) -> void:
 	box.manual = true
 	box.reset()
 	box.shift_down(0.0)
+	var rolling: float = v.get_speed_kmh()    # a fast one may still be coasting
 	Input.action_press("throttle")
-	var from := v.global_position
 	await _frames(90)
 	_check("%s: neutral shows N and does not drive" % id,
-		box.gear_label() == "N" and v.global_position.distance_to(from) < 0.5, box.gear_label())
+		box.gear_label() == "N" and v.get_speed_kmh() <= rolling + 0.5,
+		"%s, %.1f to %.1f km/h" % [box.gear_label(), rolling, v.get_speed_kmh()])
 	Input.action_release("throttle")
 	await _frames(60)
 	box.shift_up()
